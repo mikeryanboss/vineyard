@@ -455,8 +455,14 @@ them.
   `net/rpc` calls (gob encoded) to `vterm.Service`, one per `tui.Terminal`
   method; each client keeps one such connection. Every connection first asks
   `Version`, and a server of another protocol version is an error naming its
-  process ID (`protocol` in `daemon.go`; change it with any change to the
-  calls). `Client.Info` asks `Version` and `List` without that check, for
+  process ID (`protocol` in `daemon.go`). Within a protocol the calls, their
+  arguments and replies, and an attachment's messages only grow:
+  `TestCallsOnlyGrow` keeps every line `internal/vterm/testdata/calls.txt`
+  ever held, so most updates need no new server. A Vineyard copes with a
+  server that lacks a newer call ("can't find method", as `Statuses` and
+  `Send` do); a server that lacks a newer field ignores it, so a change that
+  must not be ignored is a call of its own. Raise `protocol` only to remove
+  or change what is on the wire. `Client.Info` asks `Version` and `List` without that check, for
   `vineyard debug`.
 - **Protocols side by side**: each protocol's server has its own socket, so
   an update that changes the protocol leaves the agents running on the older
