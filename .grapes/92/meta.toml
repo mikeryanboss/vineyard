@@ -1,6 +1,6 @@
-title = "Give session status and agent input one owner: Vineyard's server"
+title = "Give each piece of Vineyard's state one owner"
 status = 'todo'
 priority = 'high'
 labels = ['architecture']
 created = 2026-12-01T08:29:00Z
-updated = 2026-12-01T08:33:00Z
+updated = 2026-12-01T10:04:00Z
