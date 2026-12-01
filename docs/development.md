@@ -234,7 +234,7 @@ goreleaser release --snapshot --clean --skip=publish   # writes dist/; delete it
 | --- | --- | --- |
 | New key or action | `config/keys.go` (`DefaultKeys`), `tui/common/keys.go` (`NewKeyMap`), `tui/app.go` (`handleKey`), README's key tables | `app_test.go`, `keys_test.go` |
 | New session operation | `session/manager.go`, `tui/backend.go`, `tui/app.go` | `session_test.go`, `app_test.go` |
-| Support another agent's prompts | `session/screen.go` | `TestScreenDetection` |
+| Support another agent, or its prompts | `agent/`: a file per agent, `For` in `agent.go` | `agent_test.go` |
 | Diff appearance | `tui/diffview/`, colours in `tui/common/theme.go` | diffview golden tests |
 | List appearance | `tui/list/list.go` | list golden tests |
 | Config field | `config/config.go`, `tui/settings/settings.go`, README | `config_test.go`, `settings_test.go` |

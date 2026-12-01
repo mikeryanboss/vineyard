@@ -20,3 +20,6 @@
 
 ### 2026-12-01T14:10
 [PROGRESS] Stage 2 is #96: the server types first prompts, peer messages, and auto-yes answers, and #24 is folded into it. One change from the plan: instead of a turn counter, the server counts starts of work and confirms each delivery by a new one. Next: stage 3 (one package per agent) and the research issues for stages 4 and 5.
+
+### 2026-12-01T14:21
+[PROGRESS] Stage 3 is #97: `internal/agent` holds what Vineyard knows about each agent program. Left: stages 4 and 5, both research issues to file.

@@ -1,22 +1,15 @@
 package session
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"sync"
 	"time"
 
+	"github.com/mikeryanboss/vineyard/internal/agent"
 	"github.com/mikeryanboss/vineyard/internal/git"
-	"github.com/mikeryanboss/vineyard/internal/recap"
 )
 
 // Terminal runs programs in named, detachable terminal sessions: Vineyard's
@@ -80,9 +73,6 @@ type Manager struct {
 	// agents.
 	Protocols func() ([]int, error)
 
-	// Agy reads Antigravity CLI history incrementally across polls and resumes.
-	Agy *AgyReader
-
 	now func() time.Time
 }
 
@@ -93,7 +83,6 @@ func NewManager(repo git.Repo, terminal Terminal, project string) *Manager {
 		Repo:     repo,
 		Terminal: terminal,
 		Project:  project,
-		Agy:      NewAgyReader(),
 		now:      time.Now,
 	}
 }
@@ -279,7 +268,7 @@ func (m *Manager) Resume(s Session, width, height int) (Session, error) {
 		}
 	}
 	if !terminal.Exists(s.TmuxName) {
-		program, conversation, err := resumeCommand(s, m.Agy)
+		program, conversation, err := resumeCommand(s)
 		if err != nil {
 			return s, err
 		}
@@ -294,233 +283,23 @@ func (m *Manager) Resume(s Session, width, height int) (Session, error) {
 	return s, nil
 }
 
-// launchCommand is the command that starts s's program afresh. Claude Code
-// in a worktree is named after the session's branch: other Claude Code
-// sessions list it, and message it, by that name, which for an issue's
-// session begins with the issue. The conversation keeps the name, so a
-// resume needs none. Main-checkout sessions share their branch, and keep
-// Claude Code's own name.
+// launchCommand is the command that starts s's program afresh.
 func launchCommand(s Session) string {
-	if ProgramName(s.Program) != "claude" || s.MainCheckout || s.Branch == "" {
-		return s.Program
+	branch := s.Branch
+	if s.MainCheckout {
+		branch = ""
 	}
-	return s.Program + " --name " + ShellQuote(s.Branch)
+	return agent.For(s.Program).Launch(s.Program, branch)
 }
 
-// ShellQuote quotes s as one word for the shell the server runs
-// programs with.
-func ShellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// resumeCommand is the command that relaunches s's program, and the
-// conversation ID it resumes. Claude Code and Antigravity CLI resume their
-// conversation while its file is on disk: `claude --resume` exits at once
-// when it finds none, as after Claude Code cleaned up old transcripts, and
-// `agy --continue` falls back to parent and child directories, which would
-// cross main-checkout and worktree sessions.
-func resumeCommand(s Session, agy *AgyReader) (program, conversation string, err error) {
-	switch ProgramName(s.Program) {
-	case "claude":
-		if s.Conversation == "" {
-			return launchCommand(s), "", nil
-		}
-		projects, err := recap.ProjectsDir()
-		if err != nil {
-			return "", "", err
-		}
-		transcript := filepath.Join(recap.Dir(projects, s.WorktreePath), s.Conversation+".jsonl")
-		if _, err := os.Stat(transcript); errors.Is(err, fs.ErrNotExist) {
-			return launchCommand(s), "", nil
-		} else if err != nil {
-			return "", "", err
-		}
-		return s.Program + " --resume " + s.Conversation, s.Conversation, nil
-	case "agy":
-		dir, err := antigravityDir()
-		if err != nil {
-			return "", "", err
-		}
-		if agy == nil {
-			agy = defaultAgyReader
-		}
-		id, err := agy.conversation(dir, s.WorktreePath)
-		if err != nil {
-			return "", "", err
-		}
-		if id == "" {
-			id = s.Conversation
-		}
-		if id == "" {
-			return launchCommand(s), "", nil
-		}
-		db := filepath.Join(dir, "conversations", id+".db")
-		if _, err := os.Stat(db); errors.Is(err, fs.ErrNotExist) {
-			return launchCommand(s), "", nil
-		} else if err != nil {
-			return "", "", err
-		}
-		return s.Program + " --conversation " + ShellQuote(id), id, nil
-	default:
-		return launchCommand(s), "", nil
+// resumeCommand is the command that relaunches s's program, continuing its
+// conversation, and the conversation's ID.
+func resumeCommand(s Session) (program, conversation string, err error) {
+	branch := s.Branch
+	if s.MainCheckout {
+		branch = ""
 	}
-}
-
-// antigravityDir returns where Antigravity CLI keeps its history and
-// conversations.
-func antigravityDir() (string, error) {
-	if dir := os.Getenv("ANTIGRAVITY_GEMINI_DIR"); dir != "" {
-		return filepath.Join(dir, "antigravity-cli"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".gemini", "antigravity-cli"), nil
-}
-
-// AgyReader reads Antigravity CLI's history.jsonl incrementally across polls,
-// avoiding re-scanning the full file when only new lines were appended.
-// It is safe for concurrent use.
-type AgyReader struct {
-	mu            sync.Mutex
-	path          string
-	info          fs.FileInfo
-	offset        int64
-	latest        map[string]string
-	tailWorkspace string
-	tailID        string
-}
-
-// NewAgyReader returns an AgyReader with no cached state.
-func NewAgyReader() *AgyReader {
-	return &AgyReader{latest: map[string]string{}}
-}
-
-var defaultAgyReader = NewAgyReader()
-
-// AgyConversation returns the ID of the latest Antigravity CLI conversation
-// recorded in history.jsonl for worktree, or "" when there is none.
-func AgyConversation(worktree string) (string, error) {
-	return defaultAgyReader.Conversation(worktree)
-}
-
-// Conversation returns the ID of the latest Antigravity CLI conversation
-// recorded in history.jsonl for worktree, or "" when there is none.
-func (r *AgyReader) Conversation(worktree string) (string, error) {
-	dir, err := antigravityDir()
-	if err != nil {
-		return "", err
-	}
-	return r.conversation(dir, worktree)
-}
-
-func (r *AgyReader) conversation(dir, worktree string) (string, error) {
-	path := filepath.Join(dir, "history.jsonl")
-	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		r.mu.Lock()
-		r.resetLocked("")
-		r.mu.Unlock()
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if r.path != path || r.info == nil || !os.SameFile(r.info, info) || info.Size() < r.info.Size() || (info.Size() == r.info.Size() && !info.ModTime().Equal(r.info.ModTime())) {
-		r.resetLocked(path)
-	}
-	if r.info != nil && info.Size() == r.info.Size() {
-		return r.lookupLocked(worktree), nil
-	}
-	if info.Size() == 0 && r.offset == 0 {
-		r.info = info
-		return "", nil
-	}
-
-	f, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		r.resetLocked("")
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-
-	fInfo, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !os.SameFile(info, fInfo) || fInfo.Size() < r.offset || (r.info != nil && fInfo.Size() < r.info.Size()) {
-		r.resetLocked(path)
-	}
-	if _, err := f.Seek(r.offset, io.SeekStart); err != nil {
-		return "", err
-	}
-
-	r.tailWorkspace, r.tailID = "", ""
-	reader := bufio.NewReaderSize(f, 64<<10)
-	for {
-		raw, readErr := reader.ReadBytes('\n')
-		if readErr != nil && readErr != io.EOF {
-			r.resetLocked("")
-			return "", fmt.Errorf("%s: %w", path, readErr)
-		}
-		trimmed := bytes.TrimSpace(raw)
-		var entry struct {
-			Workspace      string `json:"workspace"`
-			ConversationID string `json:"conversationId"`
-		}
-		validEntry := false
-		if len(trimmed) > 0 && bytes.Contains(trimmed, []byte(`"conversationId"`)) {
-			if err := json.Unmarshal(trimmed, &entry); err != nil {
-				if readErr == io.EOF {
-					break // a line still being written at EOF
-				}
-				badOffset := r.offset
-				r.resetLocked("")
-				return "", fmt.Errorf("%s at byte %d: %w", path, badOffset, err)
-			}
-			validEntry = entry.Workspace != "" && entry.ConversationID != ""
-		}
-		if readErr == io.EOF {
-			if validEntry {
-				r.tailWorkspace, r.tailID = entry.Workspace, entry.ConversationID
-			}
-			break // leave offset before an unterminated EOF line
-		}
-		if validEntry {
-			r.latest[entry.Workspace] = entry.ConversationID
-		}
-		r.offset += int64(len(raw))
-	}
-	r.info = fInfo
-	return r.lookupLocked(worktree), nil
-}
-
-func (r *AgyReader) resetLocked(path string) {
-	r.path = path
-	r.info = nil
-	r.offset = 0
-	r.tailWorkspace = ""
-	r.tailID = ""
-	if r.latest == nil {
-		r.latest = map[string]string{}
-	} else {
-		clear(r.latest)
-	}
-}
-
-func (r *AgyReader) lookupLocked(worktree string) string {
-	if r.tailWorkspace == worktree && r.tailID != "" {
-		return r.tailID
-	}
-	return r.latest[worktree]
+	return agent.For(s.Program).Resume(s.Program, branch, s.WorktreePath, s.Conversation)
 }
 
 // KillResult reports what Kill left behind.

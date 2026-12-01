@@ -25,6 +25,7 @@ import (
 	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
 
+	"github.com/mikeryanboss/vineyard/internal/agent"
 	"github.com/mikeryanboss/vineyard/internal/session"
 )
 
@@ -110,8 +111,10 @@ type terminal struct {
 	// that it started working.
 	reports, starts int
 
-	// program is the command the terminal runs, which names its program.
+	// program is the command the terminal runs, and agent the agent program
+	// it names.
 	program string
+	agent   agent.Agent
 	// queue holds the texts to type, in order.
 	queue []*delivery
 	// autoYes answers the program's permission prompts. answered is reports
@@ -160,6 +163,7 @@ func (s *Server) Start(name, dir, program string, env []string, width, height in
 		modes:    map[ansi.Mode]bool{},
 		watchers: map[chan struct{}]bool{},
 		program:  program,
+		agent:    agent.For(program),
 	}
 	t.emu.SetScrollbackSize(historyLimit)
 	t.emu.SetCallbacks(vt.Callbacks{

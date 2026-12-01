@@ -11,7 +11,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mikeryanboss/vineyard/internal/session"
-	"github.com/mikeryanboss/vineyard/internal/subagent"
 )
 
 // The server types into a terminal's program on its own: texts queued for it,
@@ -120,10 +119,10 @@ func (t *terminal) answer(now time.Time) []uv.KeyEvent {
 			return nil
 		}
 		t.answered = t.reports
-		return presses(session.PermissionAnswer(t.program, r.Message))
+		return presses(t.agent.Allow(r.Message))
 	}
 	screen, hash := t.render()
-	if t.answeredScreen == hash || !session.AwaitingPermission(t.program, screen) && !session.AwaitingTrust(screen) {
+	if t.answeredScreen == hash || !t.agent.Asks(screen) {
 		return nil
 	}
 	t.answeredScreen = hash
@@ -142,18 +141,10 @@ func (t *terminal) ready(now time.Time) bool {
 		if st.State != session.StateIdle && st.State != session.StateDone {
 			return false
 		}
-	} else if st.State != session.StateIdle || strings.TrimSpace(ansi.Strip(screen)) == "" ||
-		session.AwaitingPermission(t.program, screen) || session.AwaitingTrust(screen) {
+	} else if st.State != session.StateIdle || strings.TrimSpace(ansi.Strip(screen)) == "" || t.agent.Asks(screen) {
 		return false
 	}
-	// Claude Code showing a subagent, or its list of them focused, would
-	// take the text as keys for that.
-	if session.ProgramName(t.program) == "claude" {
-		if list, ok := subagent.Parse(screen); ok && (list.Shown != 0 || list.Focus >= 0) {
-			return false
-		}
-	}
-	return true
+	return t.agent.TakesText(screen)
 }
 
 // deliver types d's text, submits it, and for a program that reports its

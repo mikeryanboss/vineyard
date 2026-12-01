@@ -98,7 +98,6 @@ type fakeClaude struct {
 	// shownFinished marks the subagent shown as finished: Claude Code drops
 	// it from the list once another view replaces its own.
 	shownFinished bool
-	question      bool // shows a permission prompt
 	keys          []string
 	cancelled     bool // Esc reached the prompt
 }
@@ -108,9 +107,6 @@ const drawn = 5
 func (f *fakeClaude) Capture() (string, error) {
 	var b strings.Builder
 	b.WriteString("● Waiting for the workers.\n❯ \n")
-	if f.question {
-		b.WriteString("❯ 1. Yes\n  3. No, and tell Claude what to do differently (esc)\n")
-	}
 	row := func(position int, text string) {
 		cursor, dot := " ", "◯"
 		if f.focus == position {
@@ -259,18 +255,6 @@ func TestOpen_RefusesAChangedList(t *testing.T) {
 	}
 	if len(f.keys) != 0 {
 		t.Errorf("pressed %q; a changed list must get no keys", f.keys)
-	}
-}
-
-func TestOpen_LeavesQuestionsAlone(t *testing.T) {
-	fastWaits(t)
-	f := newFake(2)
-	f.question = true
-	if err := Open(f, 1, 2); err == nil {
-		t.Fatal("opening a subagent while Claude Code asks a question must fail")
-	}
-	if len(f.keys) != 0 {
-		t.Errorf("pressed %q into a question", f.keys)
 	}
 }
 

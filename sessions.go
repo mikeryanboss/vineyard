@@ -2,18 +2,13 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"slices"
 	"sync"
-	"syscall"
 
+	"github.com/mikeryanboss/vineyard/internal/agent"
 	"github.com/mikeryanboss/vineyard/internal/config"
 	"github.com/mikeryanboss/vineyard/internal/git"
-	"github.com/mikeryanboss/vineyard/internal/recap"
 	"github.com/mikeryanboss/vineyard/internal/session"
 )
 
@@ -62,7 +57,7 @@ func runSessions(stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	agents, err := claudeAgents()
+	agents, err := agent.ClaudeCodes()
 	if err != nil {
 		return err
 	}
@@ -98,7 +93,7 @@ func runSessions(stdout io.Writer) error {
 				listed[i] = listedSession{
 					ID:       s.ID,
 					Title:    s.Title,
-					Program:  session.ProgramName(s.Program),
+					Program:  agent.ProgramName(s.Program),
 					Branch:   s.Branch,
 					Status:   string(s.Status),
 					Issues:   append([]int{}, s.Issues(paths)...),
@@ -120,46 +115,4 @@ func runSessions(stdout io.Writer) error {
 	}
 	_, err = stdout.Write(append(out, '\n'))
 	return err
-}
-
-// claudeAgents returns the names of the running Claude Code sessions by
-// working directory, sorted, from the file each keeps in Claude Code's
-// sessions directory while it runs. The format is undocumented and was read
-// off Claude Code 2.1.299. A session that crashed leaves its file behind, so
-// only those whose process runs count.
-func claudeAgents() (map[string][]string, error) {
-	dir, err := recap.ConfigDir()
-	if err != nil {
-		return nil, err
-	}
-	files, err := filepath.Glob(filepath.Join(dir, "sessions", "*.json"))
-	if err != nil {
-		return nil, err
-	}
-	agents := map[string][]string{}
-	for _, file := range files {
-		content, err := os.ReadFile(file)
-		if err != nil {
-			return nil, err
-		}
-		var entry struct {
-			PID  int    `json:"pid"`
-			Cwd  string `json:"cwd"`
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(content, &entry); err != nil {
-			return nil, fmt.Errorf("%s: %w", file, err)
-		}
-		if entry.PID <= 0 {
-			return nil, fmt.Errorf("%s names no process", file)
-		}
-		if err := syscall.Kill(entry.PID, 0); err != nil && !errors.Is(err, syscall.EPERM) {
-			continue
-		}
-		agents[entry.Cwd] = append(agents[entry.Cwd], entry.Name)
-	}
-	for _, names := range agents {
-		slices.Sort(names)
-	}
-	return agents, nil
 }
