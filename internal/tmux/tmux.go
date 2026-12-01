@@ -183,6 +183,12 @@ func (c *Client) Paste(name, text string) error {
 	return err
 }
 
+// Statuses fails with session.ErrNoStatuses: tmux does not pass on what a
+// program reports about itself.
+func (c *Client) Statuses() (map[string]session.TerminalStatus, error) {
+	return nil, session.ErrNoStatuses
+}
+
 // Wheel turns the mouse wheel n notches at 0-based cell (x, y)—up when n > 0,
 // down when n < 0—if the session's active pane is on the alternate screen with
 // mouse tracking enabled, and reports whether the pane took the wheel.

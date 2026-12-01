@@ -42,11 +42,11 @@ import (
 const (
 	// previewInterval paces captures of the selected session's screen.
 	previewInterval = 150 * time.Millisecond
-	// statusInterval paces the running/ready check of every session.
+	// statusInterval paces the status check of every session.
 	statusInterval = time.Second
 	// stillFor is how long a screen must stay unchanged to show that its
-	// agent waits. Agents animate continuously while working: running Claude
-	// Code agents were measured to change their screens at least every 0.45s.
+	// agent waits, for a session whose multiplexer keeps no statuses.
+	// Vineyard's server waits as long (stillFor in internal/vterm).
 	stillFor = 600 * time.Millisecond
 	// quickChecks status checks, quickInterval apart, follow a detach. No
 	// check runs while the user is attached, so the list shows the statuses
@@ -117,6 +117,10 @@ type (
 		permission bool
 		trust      bool
 		gone       bool
+		// status is what the session's multiplexer says its agent is doing,
+		// when known is set; otherwise the screen's fingerprints decide.
+		status session.TerminalStatus
+		known  bool
 		// unreachable is set when the terminal runs on an older Vineyard
 		// multiplexer, whose screen this Vineyard cannot see.
 		unreachable bool
@@ -293,6 +297,7 @@ type Model struct {
 	sessions []session.Session
 	stats    map[string]git.Stat
 	hashes   map[string]seenScreen // last screen fingerprint per session
+	messages map[string]string     // what each blocked session's agent says it waits for
 	busy     map[string]bool       // sessions with a lifecycle operation in flight
 	sizes    map[string][2]int     // tmux window size last applied per session
 	shownID  string                // session whose screen and diff are displayed
@@ -405,6 +410,7 @@ func NewModel(backend Backend, sessions []session.Session, opts Options) Model {
 		sessions: sessions,
 		stats:    map[string]git.Stat{},
 		hashes:   map[string]seenScreen{},
+		messages: map[string]string{},
 		busy:     map[string]bool{},
 		sizes:    map[string][2]int{},
 		list:     list.New(theme),
@@ -493,6 +499,7 @@ func (m *Model) remove(id string) {
 	}
 	delete(m.stats, id)
 	delete(m.hashes, id)
+	delete(m.messages, id)
 	delete(m.busy, id)
 	delete(m.sizes, id)
 	delete(m.subagents, id)
@@ -509,6 +516,9 @@ func (m *Model) syncList() {
 			s.Status = session.StatusLoading
 		}
 		items[i] = list.Item{Session: s, Stat: m.stats[s.ID], Issues: m.mainIssues(m.issuesOf(s))}
+		if s.Status == session.StatusBlocked {
+			items[i].Message = m.messages[s.ID]
+		}
 		if lc.Subagents && s.Status.Active() {
 			items[i].Subagents = m.conversations[s.ID].Kept()
 			items[i].Shown = m.shownSubagent(s.ID)
@@ -756,8 +766,8 @@ func (m Model) reloadCmd() tea.Cmd {
 // adopt takes the sessions as saved, which other Vineyards on the repository
 // change too. A session this process is starting or operating on keeps its
 // local state; the operation saves its result. While a session is active both
-// here and as saved, the local running or ready state wins: this process's
-// own screen polls decide it.
+// here and as saved, the local running, ready, or blocked state wins: this
+// process's own status checks decide it.
 func (m *Model) adopt(saved []session.Session) {
 	var next []session.Session
 	for _, s := range saved {
@@ -866,6 +876,10 @@ func (m Model) statusCmd() tea.Cmd {
 		if err != nil {
 			err = fmt.Errorf("claiming the lead: %w", err)
 		}
+		statuses, statusesErr := backend.Statuses(active)
+		if statusesErr != nil {
+			err = errors.Join(err, fmt.Errorf("asking for the agents' statuses: %w", statusesErr))
+		}
 		at := now()
 		results := make([]screenStatus, len(active))
 		workers := min(len(active), 8)
@@ -892,6 +906,7 @@ func (m Model) statusCmd() tea.Cmd {
 					}
 					hash := session.ScreenHash(screen)
 					st := screenStatus{id: s.ID, hash: hash}
+					st.status, st.known = statuses[s.ID]
 					if prev, ok := hashes[s.ID]; ok && prev.hash == hash {
 						st.permission = prev.permission
 						st.trust = prev.trust
@@ -2004,9 +2019,10 @@ func (m *Model) seeSubagents(id string, seen subagent.List) {
 	delete(m.fewer, id)
 }
 
-// applyStatus updates running/ready states from fresh screen fingerprints.
-// If this process leads, it also answers prompts for auto-yes sessions and
-// delivers pending prompts.
+// applyStatus updates each session's status from what its multiplexer says
+// its agent is doing, or from fresh screen fingerprints when the multiplexer
+// keeps no statuses. If this process leads, it also answers prompts for
+// auto-yes sessions and delivers pending prompts.
 func (m Model) applyStatus(msg statusMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	if msg.err != nil {
@@ -2050,14 +2066,26 @@ func (m Model) applyStatus(msg statusMsg) (tea.Model, tea.Cmd) {
 				subagents:  r.subagents,
 			}
 		}
-		// Only a screen seen unchanged for stillFor proves the agent is
-		// waiting. The saved status may be stale, for example right after a
-		// restart.
-		still := same && msg.at.Sub(previous.since) >= stillFor
-		if seen && !same {
-			s.Status = session.StatusRunning
-		} else if still {
-			s.Status = session.StatusReady
+		// still is set when the agent waits for input.
+		var still bool
+		if r.known {
+			s.Status = r.status.Status()
+			still = s.Status == session.StatusReady
+		} else {
+			// Only a screen seen unchanged for stillFor proves the agent is
+			// waiting. The saved status may be stale, for example right after
+			// a restart.
+			still = same && msg.at.Sub(previous.since) >= stillFor
+			if seen && !same {
+				s.Status = session.StatusRunning
+			} else if still {
+				s.Status = session.StatusReady
+			}
+		}
+		if s.Status == session.StatusBlocked {
+			m.messages[s.ID] = r.status.Message
+		} else {
+			delete(m.messages, s.ID)
 		}
 
 		save := false
@@ -2601,7 +2629,7 @@ func (m Model) attachment(s session.Session, shell bool) session.Attachment {
 	}
 	for _, p := range m.sessions {
 		if (p.ID != s.ID || shell) && p.Multiplexer == s.Multiplexer && p.Protocol == s.Protocol && p.Status.Active() {
-			how.Peers = append(how.Peers, session.Peer{Terminal: p.TmuxName, Title: p.Title, Running: p.Status == session.StatusRunning})
+			how.Peers = append(how.Peers, session.Peer{Terminal: p.TmuxName, Title: p.Title})
 		}
 	}
 	return how
@@ -2862,7 +2890,7 @@ func (m Model) renderHeader() string {
 		counts[s.Status]++
 	}
 	var parts []string
-	for _, st := range []session.Status{session.StatusRunning, session.StatusReady, session.StatusPaused, session.StatusStopped} {
+	for _, st := range []session.Status{session.StatusBlocked, session.StatusRunning, session.StatusReady, session.StatusPaused, session.StatusStopped} {
 		if n := counts[st]; n > 0 {
 			icon := lipgloss.NewStyle().Foreground(t.StatusColor(st)).Render(common.StatusIcon(st))
 			parts = append(parts, icon+t.StyleSubtitle.Render(fmt.Sprintf(" %d %s", n, st)))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"maps"
 	"os/exec"
 	"reflect"
 	"slices"
@@ -74,6 +75,9 @@ type fakeBackend struct {
 	// them in wheels while updating screen or shellScreen.
 	fullscreen bool
 	wheels     [][3]int
+	// statuses is what the multiplexer says each session's agent is doing,
+	// by session ID. Sessions it lacks are judged by their screens.
+	statuses map[string]session.TerminalStatus
 	// polls counts status checks.
 	polls         int
 	diffCalls     []string
@@ -314,6 +318,12 @@ func (f *fakeBackend) Load(string) ([]session.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.file), nil
+}
+
+func (f *fakeBackend) Statuses([]session.Session) (map[string]session.TerminalStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.statuses), nil
 }
 
 func (f *fakeBackend) Lead() (bool, error) {
@@ -686,6 +696,72 @@ func TestApp_PendingPromptIsSentOnceReady(t *testing.T) {
 	last := backend.saved[len(backend.saved)-1]
 	if last[0].PendingPrompt != "" {
 		t.Error("the cleared prompt must be saved")
+	}
+}
+
+// A session whose multiplexer keeps statuses shows what its agent reports,
+// whatever its screen does: an unchanged screen may belong to a working
+// agent, and a redrawn one to a waiting agent. A blocked agent's message
+// takes the place of the branch in the list.
+func TestApp_StatusFollowsWhatTheMultiplexerSays(t *testing.T) {
+	m, backend := newTestModel(t, testutil.Sessions())
+	id := "tests-2"
+	check := func(st session.TerminalStatus, screen string) session.Status {
+		t.Helper()
+		backend.mu.Lock()
+		backend.statuses = map[string]session.TerminalStatus{id: st}
+		backend.screen = screen
+		backend.mu.Unlock()
+		m = send(m, statusTickMsg{})
+		return statusOf(m, id)
+	}
+	if got := check(session.TerminalStatus{State: session.StateWorking, Reported: true}, "still"); got != session.StatusRunning {
+		t.Errorf("working: status = %s, want running", got)
+	}
+	if got := check(session.TerminalStatus{State: session.StateWorking, Reported: true}, "still"); got != session.StatusRunning {
+		t.Errorf("working on an unchanged screen: status = %s, want running", got)
+	}
+	if got := check(session.TerminalStatus{State: session.StateDone, Reported: true}, "redrawn"); got != session.StatusReady {
+		t.Errorf("done on a changed screen: status = %s, want ready", got)
+	}
+	asks := session.TerminalStatus{State: session.StateBlocked, Kind: "question", Message: "Which database?", Reported: true}
+	if got := check(asks, "redrawn"); got != session.StatusBlocked {
+		t.Errorf("blocked: status = %s, want blocked", got)
+	}
+	view := testutil.StripANSI(m.View().Content)
+	if !strings.Contains(view, common.IconBlocked+" Add unit tests") || !strings.Contains(view, "Which database?") || !strings.Contains(view, common.IconBlocked+" 1 blocked") {
+		t.Errorf("the list and header should show the blocked session and its question:\n%s", view)
+	}
+	if got := check(session.TerminalStatus{State: session.StateIdle}, "redrawn"); got != session.StatusReady {
+		t.Errorf("idle: status = %s, want ready", got)
+	}
+	if view := testutil.StripANSI(m.View().Content); strings.Contains(view, "Which database?") {
+		t.Errorf("the question should leave with the blocked status:\n%s", view)
+	}
+	// The other sessions' multiplexer said nothing, so their screens decide.
+	if got := statusOf(m, "login-1"); got != session.StatusRunning {
+		t.Errorf("a session without a status, whose screen changed: status = %s, want running", got)
+	}
+}
+
+// A pending prompt is typed once the agent says it waits for input, and
+// held while it is blocked, as at the question whether to trust its folder.
+func TestApp_PendingPromptWaitsForAReportedIdle(t *testing.T) {
+	m, backend := newTestModel(t, []session.Session{readySession("write tests", false)})
+	say := func(st session.TerminalStatus) {
+		backend.mu.Lock()
+		backend.statuses = map[string]session.TerminalStatus{"s1": st}
+		backend.mu.Unlock()
+		m = send(m, statusTickMsg{})
+	}
+	say(session.TerminalStatus{State: session.StateBlocked, Kind: "permission", Message: "trust this folder", Reported: true})
+	say(session.TerminalStatus{State: session.StateBlocked, Kind: "permission", Message: "trust this folder", Reported: true})
+	if len(backend.pasted) != 0 {
+		t.Fatalf("pasted %q into a blocked agent", backend.pasted)
+	}
+	say(session.TerminalStatus{State: session.StateIdle, Reported: true})
+	if !slices.Equal(backend.pasted, []string{"write tests"}) {
+		t.Errorf("pasted %q, want the prompt once the agent is idle", backend.pasted)
 	}
 }
 
@@ -1173,7 +1249,7 @@ func TestApp_AttachListsTheOtherSessionsInTheStatusBar(t *testing.T) {
 	if s, _ := m.selected(); s.ID != "login-1" {
 		t.Fatalf("selected %s, want login-1", s.ID)
 	}
-	agent := session.Peer{Terminal: "vineyard-shop-login-1", Title: "Fix login redirect", Running: true}
+	agent := session.Peer{Terminal: "vineyard-shop-login-1", Title: "Fix login redirect"}
 	tests := session.Peer{Terminal: "vineyard-shop-tests-2", Title: "Add unit tests for the parser"}
 
 	m = keys(m, "o")

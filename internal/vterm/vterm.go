@@ -24,6 +24,8 @@ import (
 	"github.com/charmbracelet/x/ansi/parser"
 	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
+
+	"github.com/mikeryanboss/vineyard/internal/session"
 )
 
 // The emulator's parser ends an OSC or DCS string at the 8-bit string
@@ -79,7 +81,8 @@ type terminal struct {
 	// exited is closed once the program has exited.
 	exited chan struct{}
 
-	// mu guards emu, modes, and watchers. The emulator writes its replies to queries,
+	// mu guards emu, modes, watchers, and the fields below them. The emulator
+	// writes its replies to queries,
 	// and input sent through it, to a pipe that forward copies to the
 	// program; that copy never takes mu, so holding mu while the pipe blocks
 	// is safe.
@@ -93,6 +96,16 @@ type terminal struct {
 	rendered   string
 	renderHash uint64
 	renderedOK bool
+	// reported is the status the program last reported through OSC 7501, or
+	// nil while it reports none and its status is guessed from the screen.
+	reported *session.TerminalStatus
+	// wrote is when the program last wrote. lookedAt fingerprints the screen
+	// when status last guessed, once looked is set, and changed is when that
+	// screen counts as having changed.
+	wrote    time.Time
+	looked   bool
+	lookedAt uint64
+	changed  time.Time
 }
 
 // Start runs program in dir on a new terminal of the given size, with the
@@ -120,10 +133,12 @@ func (s *Server) Start(name, dir, program string, env []string, width, height in
 	if err != nil {
 		return err
 	}
+	now := time.Now()
 	t := &terminal{
 		pty:      f,
 		process:  cmd.Process,
-		created:  time.Now(),
+		created:  now,
+		wrote:    now,
 		exited:   make(chan struct{}),
 		emu:      vt.NewEmulator(width, height),
 		modes:    map[ansi.Mode]bool{},
@@ -134,6 +149,7 @@ func (s *Server) Start(name, dir, program string, env []string, width, height in
 		EnableMode:  func(m ansi.Mode) { t.modes[m] = true },
 		DisableMode: func(m ansi.Mode) { delete(t.modes, m) },
 	})
+	t.emu.RegisterOscHandler(statusCommand, t.programStatus)
 	s.terminals[name] = t
 	go t.forward()
 	go func() {
@@ -167,6 +183,7 @@ func (t *terminal) mirror() {
 			t.mu.Lock()
 			t.emu.Write(buf[:n])
 			t.renderedOK = false
+			t.wrote = time.Now()
 			for w := range t.watchers {
 				select {
 				case w <- struct{}{}:

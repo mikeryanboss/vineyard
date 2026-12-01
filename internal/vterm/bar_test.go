@@ -3,7 +3,6 @@ package vterm
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -11,19 +10,15 @@ import (
 )
 
 // The bar names the session attached to first, so the user knows where they
-// are. It starts from the statuses Vineyard sent and then samples the
-// screens itself: a changing screen is running, and one that ran during the
-// attachment and then sits still has finished. Ended terminals drop out.
-// When the titles do not fit, it counts the sessions of each status, after
-// the attached session's title.
+// are. It shows each other session's status as the server has it: one that
+// worked during the attachment and then waits has finished. Ended terminals
+// drop out. When the titles do not fit, it counts the sessions of each
+// status, after the attached session's title.
 func TestBarFollowsTheOtherSessions(t *testing.T) {
-	s := New()
-	start(t, s, "busy", `while :; do date +%s%N; sleep 0.02; done`)
-	start(t, s, "idle", `echo idle; sleep 10`)
-	waitFor(t, func() (string, error) { return s.Capture("idle") }, "idle")
 	b := newBar(true, "Fix login", []session.Peer{
 		{Terminal: "busy", Title: "Busy agent"},
-		{Terminal: "idle", Title: "Idle agent", Running: true},
+		{Terminal: "idle", Title: "Idle agent"},
+		{Terminal: "asks", Title: "Asking agent"},
 		{Terminal: "gone", Title: "Gone agent"},
 	}, []string{"ctrl+q"}, []string{"ctrl+\\"}, true)
 	text := func(width int) string {
@@ -34,17 +29,21 @@ func TestBarFollowsTheOtherSessions(t *testing.T) {
 		}
 		return ansi.Strip(got)
 	}
+	state := func(st session.State) session.TerminalStatus { return session.TerminalStatus{State: st} }
 
-	b.sample(s)
-	if got := text(80); !strings.HasPrefix(got, " Fix login │ ● Busy agent  ◑ Idle agent ") || !strings.HasSuffix(got, " ctrl+q back  ctrl+\\ hide ") || strings.Contains(got, "Gone") {
-		t.Errorf("before a second sample the bar should show the statuses sent:\n%q", got)
+	b.sample(map[string]session.TerminalStatus{
+		"busy": state(session.StateIdle), "idle": state(session.StateWorking), "asks": state(session.StateDone),
+	})
+	if got := text(90); !strings.HasPrefix(got, " Fix login │ ● Busy agent  ◑ Idle agent  ● Asking agent ") || !strings.HasSuffix(got, " ctrl+q back  ctrl+\\ hide ") || strings.Contains(got, "Gone") {
+		t.Errorf("after the first sample:\n%q", got)
 	}
-	time.Sleep(200 * time.Millisecond)
-	b.sample(s)
-	if got := text(80); !strings.HasPrefix(got, " Fix login │ ◑ Busy agent  ✓ Idle agent ") {
-		t.Errorf("busy should run and idle have finished:\n%q", got)
+	b.sample(map[string]session.TerminalStatus{
+		"busy": state(session.StateWorking), "idle": state(session.StateDone), "asks": state(session.StateBlocked),
+	})
+	if got := text(90); !strings.HasPrefix(got, " Fix login │ ◑ Busy agent  ✓ Idle agent  ◆ Asking agent ") {
+		t.Errorf("busy should run, idle have finished, and asks be blocked:\n%q", got)
 	}
-	if got := text(30); !strings.HasPrefix(got, " Fix login │ ◑ 1  ✓ 1 ") {
+	if got := text(34); !strings.HasPrefix(got, " Fix login │ ◆ 1  ◑ 1  ✓ 1 ") {
 		t.Errorf("a narrow bar should count the sessions:\n%q", got)
 	}
 }

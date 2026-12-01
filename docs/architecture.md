@@ -14,8 +14,9 @@ Its `Status` is one of:
 | Status | Meaning |
 | --- | --- |
 | `loading` | Worktree or tmux session being created |
-| `running` | Agent's screen is changing: it is working |
-| `ready` | Agent's screen is still: it waits for input |
+| `running` | Agent is working: it says so, or its screen is changing |
+| `ready` | Agent waits for input: it says so, or its screen is still |
+| `blocked` | Agent says it cannot go on without the user: a question, a permission, or an error |
 | `paused` | Worktree removed, work committed to the branch |
 | `stopped` | tmux session gone, worktree still on disk |
 
@@ -385,8 +386,8 @@ terminal window. Three rules keep them consistent:
   it (`adopt` in `internal/tui/app.go`): sessions saved elsewhere appear,
   sessions removed elsewhere go, saved fields such as auto-yes and the title take effect. A
   session this process is starting or operating on keeps its local state. While
-  a session is active both locally and as saved, the local running or ready
-  state wins, because this process's own screen polls decide it. A reload
+  a session is active both locally and as saved, the local running, ready, or
+  blocked state wins, because this process's own status checks decide it. A reload
   starts only with no write of this process pending and is dropped if one was
   issued while it ran, so it never undoes this process's own change, such as a
   cleared pending prompt. While the user moves a session (`moving` in
@@ -505,8 +506,9 @@ them.
   - a client, when that server speaks this build's protocol;
   - `vterm.NewOlderClient`, when its calls match this build's
     (`sameCallsSince` in `daemon.go`, 1: protocols 1 to 7 differ only in
-    attaching). It makes every call, so the session shows its screen and
-    status and can be killed;
+    attaching, and 8 added `Statuses`). It makes every call, so the session
+    shows its screen and can be killed; on a server before protocol 8 its
+    status is judged from its screen (see Status Detection);
   - otherwise `olderVineyard`, which asks only `Version` and `Exists`, through
     `Client.Holds`, and fails every other call but attaching with
     `session.ErrOlderMultiplexer`. The TUI keeps such a session's status and
@@ -567,17 +569,17 @@ them.
   `tea.Exec`, so the server keeps the attached terminal's status bar. The
   `AttachRequest` carries the attached session's title, which the bar names
   first in bold, the sessions to list (`session.Peer`: terminal
-  name, title, and whether Vineyard last saw it running), whether the bar
+  name and title), whether the bar
   starts shown (`status_bar`), and whether the user's terminal is dark, as
   Bubble Tea reported it to the TUI. The server cannot tell, and the bar is
   darker than a light background or lighter than a dark one, in 256-colour
   palette colours, which themes leave alone. The bar takes the last row of the user's
   terminal and the program one row less; at the bottom, the mouse reports
   the user's terminal sends still match the program's rows. Every second the
-  server fingerprints each listed terminal's screen as the TUI's status poll
-  does: changed is running (◑), unchanged is ready (●), and ready after
-  running during the attachment is finished (✓). Until a terminal has been
-  sampled twice, it shows the status sent. The status bar keys, found in the
+  bar takes each listed terminal's status from the server (see Status
+  Detection), the one the TUI's list shows: blocked (◆), running (◑), ready
+  (●), and ready after running during the attachment is finished (✓). The
+  status bar keys, found in the
   input as the detach bytes are, resize the program to the full height and
   back; each attachment starts from `status_bar`. The TUI lists the active
   sessions in the attached session's multiplexer but for the agent attached
@@ -590,12 +592,47 @@ them.
 
 ## Status Detection
 
-There is no structured channel from the agent, so status is inferred from the
-screen, as claude-squad does. Every second each live session's screen is
-captured and fingerprinted. A changed fingerprint means running; a fingerprint
-unchanged for `stillFor` (600 ms) since the check that first saw it means
-ready. Agents animate while they work: running Claude Code agents were
-measured to change their screens at least every 0.45 s.
+Vineyard's server keeps one status for each terminal (`internal/vterm/status.go`),
+and every reader asks for it: the TUI once a second through `Statuses`, and the
+attached status bar.
+
+- **The program's own report, when it reports.** The Program Status Protocol
+  (OSC 7501, from Ghostty's terminal library) lets a program say what it is
+  doing. The program asks `ESC ] 7501 ; ? ST`; the server answers as Ghostty's
+  library does, `ESC ] 7501 ; ?:states=idle,working,done,blocked,error:kinds=permission,question,auth ESC \`;
+  the program then writes `ESC ] 7501 ; state=<state>[:kind=<kind>][:msg=<base64>] ST`
+  whenever its state changes. The server keeps the last report: the state,
+  the kind of a `blocked` one, and the message as one line. Claude Code
+  2.1.333 reports `idle` at its prompt, `working`, `done` after a turn, and
+  `blocked` with `kind=question` at a question and `kind=permission` at a
+  permission prompt and at the question whether to trust the folder. Codex
+  0.143.0 and Gemini CLI 0.23.0 do not ask and report nothing.
+- **Otherwise a guess from the screen.** The terminal is `working` if its
+  screen changed less than `stillFor` (600 ms) ago, and `idle` after. Agents
+  animate while they work: running Claude Code agents were measured to change
+  their screens at least every 0.45 s. The guess needs no timer: when a
+  status is asked for and the screen differs from the one last looked at, it
+  counts as changed when the program last wrote.
+- `state=clear`, which Claude Code writes when it exits, returns the terminal
+  to the guess. A program that dies without it, as a Claude Code killed
+  inside a shell session, leaves its last report standing until the next
+  program reports.
+- Reports with an `id`, about a part of the program, and reports the server
+  cannot read are skipped; the latter are logged.
+
+The TUI shows `working` as running, `idle` and `done` as ready, and `blocked`
+and `error` as blocked, with the agent's message in place of the branch in
+the list (`TerminalStatus.Status` in `internal/session/session.go`,
+`applyStatus` in `internal/tui/app.go`).
+
+tmux passes no reports on, and Vineyard's servers before protocol 8 keep no
+statuses: their `Statuses` fails with `session.ErrNoStatuses`. For their
+sessions the TUI judges the screens it captures every second itself: a
+changed fingerprint means running, and one unchanged for `stillFor` since the
+check that first saw it means ready.
+
+The screen is still captured every second for every session, for the
+subagent rows and the prompts below.
 
 No check runs while the user is attached, because `tea.Exec` blocks the TUI's
 event loop. Detaching therefore checks at once and then every 100 ms for a
@@ -606,8 +643,9 @@ On top of that:
 
 Only the leading Vineyard (see Several Vineyards) acts on the following:
 
-- A ready session with a pending prompt receives it, and the prompt is cleared
-  and saved so it is never sent twice.
+- A session whose agent waits for input (`idle` or `done`, reported or
+  guessed) with a pending prompt receives it, and the prompt is cleared and
+  saved so it is never sent twice. A blocked agent receives none.
 - If the screen shows a workspace trust prompt, the pending prompt waits. With
   auto-yes the trust prompt is accepted; otherwise the user is told to attach.
 - With auto-yes, known permission prompts (`session.AwaitingPermission`, per

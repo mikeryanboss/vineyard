@@ -24,11 +24,13 @@ import (
 // in vineyards.go), so that servers of several protocols run side by side.
 // Never change Version or Exists: Client.Info and Client.Holds ask servers of
 // every protocol through them.
-const protocol = 7
+const protocol = 8
 
 // sameCallsSince is the oldest protocol whose calls, all but attaching, match
 // this build's, so that a Vineyard uses an older server of it or later for all
-// but attaching (NewOlderClient). Protocols 1 to 7 differ only in attaching.
+// but attaching (NewOlderClient). Protocols 1 to 7 differ only in attaching,
+// and protocol 8 added Statuses, which a Vineyard does without on a server
+// before it.
 // Raise it to protocol with any change to a call's arguments or results:
 // older servers then only say whether their terminals run.
 const sameCallsSince = 1
@@ -446,6 +448,12 @@ func (s *Service) Paste(args PasteArgs, _ *struct{}) error {
 func (s *Service) Wheel(args WheelArgs, reply *bool) (err error) {
 	*reply, err = s.d.terminals.Wheel(args.Name, args.X, args.Y, args.N)
 	return err
+}
+
+// Statuses returns the status of every terminal, by name.
+func (s *Service) Statuses(_ struct{}, reply *map[string]session.TerminalStatus) error {
+	*reply = s.d.terminals.Statuses()
+	return nil
 }
 
 func (s *Service) Kill(name string, _ *struct{}) error {

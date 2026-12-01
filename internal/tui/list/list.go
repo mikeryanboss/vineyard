@@ -31,6 +31,9 @@ type Item struct {
 	// Subagents are the session's subagents worth showing, each followed by
 	// those it started.
 	Subagents []subagent.Agent
+	// Message is what a blocked session's agent says it waits for, or "". It
+	// takes the place of the branch on the branch line.
+	Message string
 	// Shown is the ID of the subagent whose view Claude Code shows in place
 	// of the conversation, or "".
 	Shown string
@@ -564,6 +567,10 @@ func (m Model) renderItem(item Item, sub int) []string {
 		}
 		branchWidth := m.width - 5 - ansi.StringWidth(stat) - 1
 		branchText := style(t.StyleFaint).Render(common.IconBranch + " " + ansi.Truncate(branch, max(0, branchWidth-2), "…"))
+		if item.Message != "" {
+			blocked := lipgloss.NewStyle().Foreground(t.StatusColor(session.StatusBlocked))
+			branchText = style(blocked).Render(ansi.Truncate(item.Message, max(0, branchWidth), "…"))
+		}
 		branchLine := marker + style(lipgloss.NewStyle()).Render("  ") + branchText
 		lines = []string{
 			pad(titleLine, m.width, style(lipgloss.NewStyle())),

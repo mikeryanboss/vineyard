@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -36,6 +37,10 @@ type Backend interface {
 	SendEnter(s session.Session) error
 	Paste(s session.Session, text string) error
 	Wheel(s session.Session, x, y, n int) (bool, error)
+	// Statuses asks the multiplexers of sessions what each one's agent is
+	// doing, and returns the answers by session ID. It leaves out a session
+	// whose multiplexer keeps no statuses, and one whose terminal is gone.
+	Statuses(sessions []session.Session) (map[string]session.TerminalStatus, error)
 	// AttachCommand and ShellAttachCommand hand the user's terminal to the
 	// session's agent or shell, as how says.
 	AttachCommand(s session.Session, how session.Attachment) tea.ExecCommand
@@ -114,6 +119,10 @@ type Terminal interface {
 	// n > 0, down when n < 0—if the named terminal is on the alternate screen
 	// with mouse tracking enabled, and reports whether it took the wheel.
 	Wheel(name string, x, y, n int) (bool, error)
+	// Statuses returns what the program in each terminal is doing, by
+	// terminal name, or session.ErrNoStatuses when the multiplexer keeps no
+	// statuses.
+	Statuses() (map[string]session.TerminalStatus, error)
 	// Attach hands the user's terminal to the named terminal until the user
 	// presses one of how's detach keys.
 	Attach(name string, how session.Attachment) tea.ExecCommand
@@ -187,6 +196,31 @@ func (b LiveBackend) Paste(s session.Session, text string) error {
 
 func (b LiveBackend) Wheel(s session.Session, x, y, n int) (bool, error) {
 	return b.terminal(s).Wheel(s.TmuxName, x, y, n)
+}
+
+func (b LiveBackend) Statuses(sessions []session.Session) (map[string]session.TerminalStatus, error) {
+	type multiplexer struct {
+		name     string
+		protocol int
+	}
+	asked := map[multiplexer]map[string]session.TerminalStatus{}
+	statuses := map[string]session.TerminalStatus{}
+	for _, s := range sessions {
+		m := multiplexer{s.Multiplexer, s.Protocol}
+		terminals, ok := asked[m]
+		if !ok {
+			var err error
+			terminals, err = b.terminal(s).Statuses()
+			if err != nil && !errors.Is(err, session.ErrNoStatuses) {
+				return nil, err
+			}
+			asked[m] = terminals
+		}
+		if st, ok := terminals[s.TmuxName]; ok {
+			statuses[s.ID] = st
+		}
+	}
+	return statuses, nil
 }
 
 func (b LiveBackend) AttachCommand(s session.Session, how session.Attachment) tea.ExecCommand {
@@ -374,17 +408,20 @@ type unavailable struct{ s session.Session }
 
 func (u unavailable) err() error { return session.Unavailable(u.s) }
 
-func (u unavailable) Start(string, string, string, int, int) error      { return u.err() }
-func (u unavailable) Exists(string) bool                                { return false }
-func (u unavailable) Kill(string) error                                 { return nil }
-func (u unavailable) Created(string) (time.Time, error)                 { return time.Time{}, u.err() }
-func (u unavailable) Capture(string) (string, error)                    { return "", u.err() }
-func (u unavailable) CaptureHistory(string, int) (string, error)        { return "", u.err() }
-func (u unavailable) Resize(string, int, int) error                     { return u.err() }
-func (u unavailable) SendEnter(string) error                            { return u.err() }
-func (u unavailable) SendKeys(string, ...string) error                  { return u.err() }
-func (u unavailable) Paste(string, string) error                        { return u.err() }
-func (u unavailable) Wheel(string, int, int, int) (bool, error)         { return false, u.err() }
+func (u unavailable) Start(string, string, string, int, int) error { return u.err() }
+func (u unavailable) Exists(string) bool                           { return false }
+func (u unavailable) Kill(string) error                            { return nil }
+func (u unavailable) Created(string) (time.Time, error)            { return time.Time{}, u.err() }
+func (u unavailable) Capture(string) (string, error)               { return "", u.err() }
+func (u unavailable) CaptureHistory(string, int) (string, error)   { return "", u.err() }
+func (u unavailable) Resize(string, int, int) error                { return u.err() }
+func (u unavailable) SendEnter(string) error                       { return u.err() }
+func (u unavailable) SendKeys(string, ...string) error             { return u.err() }
+func (u unavailable) Paste(string, string) error                   { return u.err() }
+func (u unavailable) Wheel(string, int, int, int) (bool, error)    { return false, u.err() }
+func (u unavailable) Statuses() (map[string]session.TerminalStatus, error) {
+	return nil, session.ErrNoStatuses
+}
 func (u unavailable) Attach(string, session.Attachment) tea.ExecCommand { return failing{u.err()} }
 
 // failing is a command that fails with err without running anything.

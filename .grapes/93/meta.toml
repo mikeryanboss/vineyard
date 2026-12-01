@@ -1,0 +1,7 @@
+title = "Have Vineyard's server record each terminal's status"
+status = 'done'
+priority = 'high'
+labels = ['architecture', 'status']
+parent = 92
+created = 2026-12-01T08:31:00Z
+updated = 2026-12-01T12:08:00Z

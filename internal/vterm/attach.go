@@ -112,7 +112,7 @@ func attach(s *Server, t *terminal, b *bar, in, out *os.File, env []string, init
 
 	changed, unwatch := t.watch()
 	defer unwatch()
-	b.sample(s)
+	b.sample(s.Statuses())
 	w := newWriter(out)
 	defer close(w.frames)
 	scr := newScreen(out, env)
@@ -197,7 +197,7 @@ func attach(s *Server, t *terminal, b *bar, in, out *os.File, env []string, init
 		case <-changed:
 			dirty = true
 		case <-sampler.C:
-			b.sample(s)
+			b.sample(s.Statuses())
 			dirty = dirty || b.visible
 		case <-ticker.C:
 			if !dirty || w.busy() {
