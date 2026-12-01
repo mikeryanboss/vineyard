@@ -59,8 +59,8 @@ type size struct{ Width, Height int }
 // attach draws t on the user's terminal, given as in and out, with the
 // status bar b under it while b is shown, and passes what the user types to
 // its program, until the user types one of b's detach keys, the program
-// exits, or stop is closed. b's toggle keys show and hide b, and the mouse
-// wheel scrolls t's primary-screen scrollback. env is the user's environment,
+// exits, stop is closed, or s hands over. b's toggle keys show and hide b,
+// and the mouse wheel scrolls t's primary-screen scrollback. env is the user's environment,
 // which says what their terminal supports. The terminal takes the user's
 // terminal's size less b's rows, first initial and then each one resized
 // receives. b lists terminals of s.
@@ -110,6 +110,7 @@ func attach(s *Server, t *terminal, b *bar, in, out *os.File, env []string, init
 		}
 	}()
 
+	handingOver := s.handOvers()
 	changed, unwatch := t.watch()
 	defer unwatch()
 	b.sample(s.Statuses())
@@ -222,9 +223,15 @@ func attach(s *Server, t *terminal, b *bar, in, out *os.File, env []string, init
 			return nil
 		case <-stop:
 			return nil
+		case <-handingOver:
+			return errHandingOver
 		}
 	}
 }
+
+// errHandingOver ends the attachments of a server handing its terminals to
+// a successor.
+var errHandingOver = errors.New("Vineyard's server was updated; attach again")
 
 // writer writes frames to the user's terminal, one at a time, in its own
 // goroutine. A frame holds only the changes since the one before, so frames

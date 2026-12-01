@@ -29,3 +29,6 @@
 
 ### 2026-12-01T14:45
 [PROGRESS] #99 done: the server will replace itself with `exec` and adopt its terminals; filed #101 to build it. Left: #100 (research, the TUI keeps the screen while attached) and #101.
+
+### 2026-12-01T15:08
+[PROGRESS] #101 done: a server hands its terminals to a newer executable of its protocol. Across a protocol change, servers still run side by side. Left: #100.

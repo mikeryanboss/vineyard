@@ -138,11 +138,23 @@ func (c *Client) connect(start bool) (*rpc.Client, error) {
 	if c.calls != nil {
 		return c.calls, nil
 	}
+	handedOver := false
 	for deadline := time.Now().Add(serverStartTimeout); ; time.Sleep(10 * time.Millisecond) {
 		calls, v, err := c.handshake(start)
 		if err == nil && v.Protocol != protocol && !(c.older && SameCalls(v.Protocol)) {
 			calls.Close()
 			return nil, fmt.Errorf("end the agents of Vineyard's server, process %d, or kill it: it is from another version of Vineyard (protocol %d, want %d, at %s)", v.PID, v.Protocol, protocol, c.socket)
+		}
+		if err == nil && !handedOver && c.newer(v) {
+			// The server replaces itself with this build's, which keeps
+			// its agents; the next handshake reaches the successor.
+			handedOver = true
+			err = calls.Call("Terminals.HandOver", HandOverArgs{Command: c.server}, &struct{}{})
+			calls.Close()
+			if err != nil && !hungUp(err) {
+				return nil, fmt.Errorf("updating Vineyard's server, process %d: %w", v.PID, err)
+			}
+			continue
 		}
 		if err == nil {
 			c.calls = calls
@@ -152,6 +164,16 @@ func (c *Client) connect(start bool) (*rpc.Client, error) {
 			return nil, err
 		}
 	}
+}
+
+// newer reports whether this client's server command is a newer executable
+// than the server v describes, which then hands over to it.
+func (c *Client) newer(v VersionReply) bool {
+	if c.older || len(c.server) == 0 || v.Built.IsZero() || v.Protocol != protocol {
+		return false
+	}
+	info, err := os.Stat(c.server[0])
+	return err == nil && info.ModTime().After(v.Built)
 }
 
 // handshake dials the server and asks its version. With start, it starts a
@@ -217,6 +239,17 @@ func (c *Client) startServer() (*net.UnixConn, error) {
 // call calls the server's method. Without start, a missing server is an
 // error that noServer recognises.
 func (c *Client) call(start bool, method string, args, reply any) error {
+	err := c.callOnce(start, method, args, reply)
+	if errors.Is(err, rpc.ErrShutdown) {
+		// The connection had closed before the call went out, as when the
+		// server handed over to a successor (handOver), so the server never
+		// saw it: make it on a new connection.
+		err = c.callOnce(start, method, args, reply)
+	}
+	return err
+}
+
+func (c *Client) callOnce(start bool, method string, args, reply any) error {
 	calls, err := c.connect(start && !c.older)
 	if err != nil {
 		return err

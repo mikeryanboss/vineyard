@@ -462,8 +462,29 @@ them.
   server that lacks a newer call ("can't find method", as `Statuses` and
   `Send` do); a server that lacks a newer field ignores it, so a change that
   must not be ignored is a call of its own. Raise `protocol` only to remove
-  or change what is on the wire. `Client.Info` asks `Version` and `List` without that check, for
-  `vineyard debug`.
+  or change what is on the wire. `Client.Info` asks `Version` and `List`
+  without that check, for `vineyard debug`.
+- **Handing over**: a server replaces itself with a newer executable of its
+  protocol, which keeps every agent running (`internal/vterm/handover.go`).
+  `Version` replies `Built`, when the server's executable was written. A
+  client whose server command is newer (`Client.newer`) calls `HandOver`
+  with it before its first call, then dials again. The server ends its
+  attachments (the TUI shows "Vineyard's server was updated; attach again"),
+  holds every terminal's lock, writes its state beside the socket
+  (`<socket>.handover`: per terminal the process ID, pseudo-terminal
+  descriptor, size, status, auto-yes, queued texts, and the last 1 MB of
+  output with the size each part was written at), duplicates the listening
+  socket and each pseudo-terminal without close-on-exec, and execs the new
+  executable with `VINEYARD_ADOPT` naming the state. `exec` keeps the
+  process ID, so the programs stay its children: the successor waits for
+  each with `wait4`. It replays each terminal's output into a fresh emulator
+  at the sizes it was written at, drops what the emulator answers to the
+  replayed queries (they would reach the program as typed input) up to a
+  marker it writes after them, restores the status, and makes the program
+  repaint by shortening its terminal a row for 50 ms. A call whose
+  connection closed before it went out (`rpc.ErrShutdown`), as every
+  client's does at the handover, is made again on a new connection. The
+  state file, like the calls, only grows.
 - **Protocols side by side**: each protocol's server has its own socket, so
   an update that changes the protocol leaves the agents running on the older
   server while new sessions start on the new one. A session records the
