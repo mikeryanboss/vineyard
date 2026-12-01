@@ -26,3 +26,6 @@
 
 ### 2026-12-01T14:40
 [PROGRESS] Stage 4's first half is #98: within a protocol the wire only grows, guarded by `TestCallsOnlyGrow`. Filed the research issues: #99 (hand a server's terminals to its successor) and #100 (keep the TUI on screen while attached). One change from the plan: `Version` does not list features yet, since no Vineyard needs it; see #98.
+
+### 2026-12-01T14:45
+[PROGRESS] #99 done: the server will replace itself with `exec` and adopt its terminals; filed #101 to build it. Left: #100 (research, the TUI keeps the screen while attached) and #101.
