@@ -5,7 +5,7 @@ Stable responsibilities and data flow. Check the named code before relying on de
 ## Sessions
 
 A session (`internal/session/session.go`) is a title, a launch command, a
-branch, the commit the branch started from, a worktree path, and a tmux session
+branch, the commit the branch started from, a worktree path, and a terminal
 name. Git owns the worktree path and, while a worktree exists, the branch:
 agents switch branches inside their worktree, and the repository may move. The
 path is never saved, and the branch is read back from git before it is used.
@@ -13,16 +13,16 @@ Its `Status` is one of:
 
 | Status | Meaning |
 | --- | --- |
-| `loading` | Worktree or tmux session being created |
+| `loading` | Worktree or terminal being created |
 | `running` | Agent is working: it says so, or its screen is changing |
 | `ready` | Agent waits for input: it says so, or its screen is still |
 | `blocked` | Agent says it cannot go on without the user: a question, a permission, or an error |
 | `paused` | Worktree removed, work committed to the branch |
-| `stopped` | tmux session gone, worktree still on disk |
+| `stopped` | Terminal gone, worktree still on disk |
 
 `session.Manager` performs lifecycle operations against git and each session's `Terminal`
-(implemented by `*tmux.Client`, or `*vterm.Client` for Vineyard's own server;
-see Multiplexers per Session):
+(implemented by `*vterm.Client`, for Vineyard's server; see Where a Session
+Runs):
 
 - `New` names the branch from the branch prefix passed in by the TUI and the
   title. The TUI passes the prefix from its current config, so a prefix saved
@@ -69,7 +69,7 @@ see Multiplexers per Session):
   branch from there. A worktree git lost track of because something moved is
   reconnected with `git worktree repair --relative-paths` when it is at
   `<worktree_dir>/<id>`; that is also where a session without a worktree gets
-  one on `Resume`. Sessions whose tmux session vanished become stopped.
+  one on `Resume`. Sessions whose terminal vanished become stopped.
 
 The TUI's git poll also reads each session's branch, so the list follows branch
 switches within one poll.
@@ -77,7 +77,7 @@ switches within one poll.
 A session whose profile sets `main_checkout`, such as the built-in `terminal`,
 records `MainCheckout` and runs in the main checkout, which is not its own:
 `New` gives it no branch, `Start` only launches the program there, `Kill`
-only stops its tmux sessions, `Pause` and `Push` refuse it, since they would
+only stops its terminals, `Pause` and `Push` refuse it, since they would
 commit everyone's work there, and `Locate` gives it the main checkout's path.
 Its branch and diff are the main checkout's.
 
@@ -266,8 +266,8 @@ subagents it started, and its status:
   its last message. Claude Code writes that line, and no task notification,
   when it stops all background agents, as on ctrl+x ctrl+k.
 - **Stopped** too, at its last message, when its own transcript has not been
-  written to since the session's Claude Code started (tmux's
-  `session_created`, since the tmux session runs Claude Code itself).
+  written to since the session's Claude Code started (the terminal's
+  `Created`, since the terminal runs Claude Code itself).
   Subagents run inside Claude Code's process and end with it unreported, as
   when the session is paused. The conversation's transcript cannot tell: a
   Claude Code that resumes the conversation touches it as it starts. One
@@ -401,7 +401,7 @@ terminal window. Three rules keep them consistent:
   does it.
 
 Known limits: two processes showing the same session at different pane sizes
-each resize its tmux window when their own size changes, so the other's
+each resize its terminal when their own size changes, so the other's
 preview may be laid out for the wrong width until then. Saving the config
 screen writes the whole `config.toml`; the last process to save wins.
 
@@ -412,65 +412,29 @@ the setting never moves existing worktrees, and moving the repository keeps
 them. Relative links survive moving worktrees inside the repository, or moving
 the repository and an outside `worktree_dir` together. When only the
 repository moves, `Restore` repairs worktrees found at `<worktree_dir>/<id>`.
-tmux session names use `config.ProjectName`, the checkout's directory name plus
-a hash of its path, because one tmux server serves every repository.
+Terminal names use `config.ProjectName`, the checkout's directory name plus
+a hash of its path, because one server serves every repository.
 
-## tmux
+## Where a Session Runs
 
-All agent sessions live on one private tmux server (`tmux -L vineyard`). After
-each session start, server options are applied: scrollback and mouse. They
-are reapplied every time because the server forgets them when its last
-session ends.
+Every session runs on Vineyard's server (see Vineyard's Server), and records
+the protocol of the one that runs it (`Session.Protocol`). `main` makes the
+client of this build's server; `session.Manager.Terminal` and
+`tui.LiveBackend.Terminal` hold it, and `Older` returns the client of an
+earlier protocol's server (see Protocols side by side). Sessions ran in tmux
+too until #94: a `sessions.json` that still records one, or a `config.toml`
+that still sets `multiplexer = "tmux"`, fails to load with an error saying
+what to delete.
 
-- **Preview**: `capture-pane -p -e` of the visible screen, with ANSI colours.
-  Detached windows are resized to the preview's content size, so the agent lays
-  itself out for that space.
-- **Attach**: `tea.ExecProcess` runs `tmux attach-session` and Bubble Tea gives up
-  the terminal until it exits. The window is first switched back to following
-  the client's size, and `TMUX` is removed from the environment so attaching
-  works when Vineyard runs inside tmux. The same tmux command binds the detach
-  keys in a key table named after them (`vineyard-detach-C-q`), sets it as the
-  session's `key-table` with a status hint naming the keys, then attaches.
-  tmux looks a key up in the session's table first and falls back to the root
-  table, so other keys reach the program. Binding at attach time, per
-  session, lets Vineyards with different detach keys share the server. After
-  detaching, the preview size is reapplied.
-- **Status bar**: tmux's status line, which names the detach keys, shows as
-  `status_bar` says, and the status bar keys, bound in the same key table
-  (`vineyard-detach-C-q-bar-C-k`), show and hide it. It lists no
-  sessions.
-- **Prompts**: initial prompts are sent as a bracketed paste (`set-buffer` and
-  `paste-buffer -p`) followed by Enter, so multi-line text is submitted once.
-
-The TUI reads from standard input and output when they are terminals and
-falls back to `tea.OpenTTY` otherwise. Attached tmux clients inherit these
-files, and tmux rejects a descriptor opened through `/dev/tty`.
-
-## Multiplexers per Session
-
-Each session runs in its own multiplexer, which it records
-(`Session.Multiplexer`, saved in `sessions.json`), so one Vineyard runs
-sessions in different multiplexers side by side. `main` makes every available
-multiplexer: Vineyard's server always, and tmux when it is on `PATH`. Both
-implement `tui.Terminal`; `session.Manager.Terminals` and
-`tui.LiveBackend.Terminals` hold them by name, and every terminal operation on
-a session goes to the session's own. Both name their socket `vineyard`, or
-`VINEYARD_SOCKET`.
-
-- **New sessions** take their profile's `multiplexer`, else the
-  configuration's (`Config.MultiplexerFor`), `vineyard` by default. The new
-  session dialog shows it.
-- **Restore** looks for each session's terminal in every multiplexer, its
-  recorded one first, then on every older Vineyard server
-  (`Manager.Protocols`), and records where it found it. A session that
-  recorded none, as those saved before sessions had one, and runs nowhere
-  gets the configured default.
+- **Restore** looks for each session's terminal on the server it records,
+  then on this build's, then on every older server (`Manager.Protocols`), and
+  records where it found it.
 - **Kill and check out** stop the agent where that search finds it, not
   where the session records it: a server without the terminal answers that
   it ended, so a wrong record left the agent running in a deleted worktree.
-- **Unavailable**: a session whose multiplexer is not available, such as tmux
-  when it is not installed, shows as stopped. Starting, resuming, and reading
-  it fail with `session.Unavailable`; killing it only removes its worktree.
+
+The TUI reads from standard input and output when they are terminals and
+falls back to `tea.OpenTTY` otherwise.
 
 ## Vineyard's Server
 
@@ -582,7 +546,7 @@ them.
   status bar keys, found in the
   input as the detach bytes are, resize the program to the full height and
   back; each attachment starts from `status_bar`. The TUI lists the active
-  sessions in the attached session's multiplexer but for the agent attached
+  sessions on the attached session's server but for the agent attached
   to.
 - **Exit**: a terminal ends when its program exits; Kill hangs up its process
   group. The server stops once it has neither terminals nor connections, but
@@ -625,8 +589,7 @@ and `error` as blocked, with the agent's message in place of the branch in
 the list (`TerminalStatus.Status` in `internal/session/session.go`,
 `applyStatus` in `internal/tui/app.go`).
 
-tmux passes no reports on, and Vineyard's servers before protocol 8 keep no
-statuses: their `Statuses` fails with `session.ErrNoStatuses`. For their
+Vineyard's servers before protocol 8 keep no statuses: their `Statuses` fails with `session.ErrNoStatuses`. For their
 sessions the TUI judges the screens it captures every second itself: a
 changed fingerprint means running, and one unchanged for `stillFor` since the
 check that first saw it means ready.
@@ -694,7 +657,7 @@ worktree with `{base}` replaced by the session's base (see Diffs), through `tea.
 as attach does. The backend looks up its first word on `PATH` in a command, not
 in `Update`. When the command is empty or that program is missing, the pane is
 zoomed instead: it fills the body in place of the list until `esc` or a tab
-switch. Zooming leaves agents' tmux windows at the split-pane size
+switch. Zooming leaves agents' terminals at the split-pane size
 (`agentSize`), so agents never reflow. The Recap tab zooms the same way.
 
 ## Key Bindings
@@ -713,7 +676,7 @@ that `global.quit` or `global.back` takes first, and detach keys other than ctrl
 when it and `DefaultKeys` disagree on the actions. Footer hints, a
 confirmation's answers, and messages such as "Press r to resume it." name the
 first key of a binding through `common.Hint` and `common.PressTo`, and leave
-out unbound actions. The detach keys go to the multiplexer with each attach.
+out unbound actions. The detach keys go to the server with each attach.
 
 Out of scope: the text-editing keys inside inputs (bubbles' defaults) and
 grapes' keys on the issues screen, set in `.grapes/config.toml`.
@@ -762,7 +725,7 @@ screen beneath.
 Scrolling the preview first tries `Wheel`: when the terminal is on the alternate
 screen with mouse tracking enabled, as Claude Code is, wheel notches go to its
 program and the preview stays live. Otherwise a scroll up shows the
-multiplexer's scrollback; when the history holds no more than the screen, the
+terminal's scrollback; when the history holds no more than the screen, the
 preview stays live and the status bar says so.
 
 The root model owns sessions, side effects, focus, and layout. Child views own
@@ -771,17 +734,17 @@ rendering and local navigation; they import `tui/common` and plain data types
 the outside world, including saving the config; tests replace it with a fake.
 
 Polling loops schedule their next tick independently of their work and skip a
-round while the previous one is still in flight, so slow git or tmux calls
+round while the previous one is still in flight, so slow git or server calls
 never pile up.
 
 ## Package Dependency Direction
 
 ```text
-main -> config, git, session, tmux, vterm, tui, grapes/embedded
+main -> config, git, session, vterm, tui, grapes/embedded
 tui -> session, subagent, git, config, diff (via diffview), tui/*, grapes/embedded
 tui/* -> tui/common, and data packages
 subagent -> session
 session -> git
-git, tmux, diff, config -> standard library and format libraries
+git, diff, config -> standard library and format libraries
 vterm -> pty, vt, ultraviolet, net/rpc
 ```

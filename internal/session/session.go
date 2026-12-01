@@ -1,6 +1,6 @@
 // Package session defines an agent session — one agent program running in a
-// tmux session inside its own git worktree, or in the main checkout — and
-// manages its lifecycle.
+// terminal of Vineyard's server inside its own git worktree, or in the main
+// checkout — and manages its lifecycle.
 package session
 
 import (
@@ -16,7 +16,7 @@ import (
 type Status string
 
 const (
-	// StatusLoading means the worktree or tmux session is being set up.
+	// StatusLoading means the worktree or terminal is being set up.
 	StatusLoading Status = "loading"
 	// StatusRunning means the agent is working: it says so, or its screen is
 	// changing.
@@ -29,12 +29,12 @@ const (
 	StatusBlocked Status = "blocked"
 	// StatusPaused means the worktree was removed and the branch kept.
 	StatusPaused Status = "paused"
-	// StatusStopped means the tmux session ended (the agent exited, or the
-	// tmux server died) while the worktree is still on disk.
+	// StatusStopped means the terminal ended (the agent exited, or the
+	// server died) while the worktree is still on disk.
 	StatusStopped Status = "stopped"
 )
 
-// Active reports whether the session has a live tmux session to watch.
+// Active reports whether the session has a live terminal to watch.
 func (s Status) Active() bool {
 	return s == StatusRunning || s == StatusReady || s == StatusBlocked
 }
@@ -52,7 +52,7 @@ const (
 	StateError   State = "error"
 )
 
-// TerminalStatus is what a multiplexer knows about the program in one of its
+// TerminalStatus is what a server knows about the program in one of its
 // terminals.
 type TerminalStatus struct {
 	State State
@@ -61,7 +61,7 @@ type TerminalStatus struct {
 	// waiting for. Both may be empty.
 	Kind, Message string
 	// Reported is set when the program reported the state itself, and unset
-	// when the multiplexer guessed it from the screen: working while the
+	// when the server guessed it from the screen: working while the
 	// screen changes, idle once it is still.
 	Reported bool
 }
@@ -77,9 +77,9 @@ func (t TerminalStatus) Status() Status {
 	return StatusReady
 }
 
-// ErrNoStatuses is the error of a multiplexer that keeps no statuses of its
-// terminals: tmux, and Vineyard's servers before protocol 8.
-var ErrNoStatuses = errors.New("this multiplexer keeps no terminal statuses")
+// ErrNoStatuses is the error of a server that keeps no statuses of its
+// terminals: Vineyard's servers before protocol 8.
+var ErrNoStatuses = errors.New("this server keeps no terminal statuses")
 
 // Session is one agent working in its own worktree, or a program, such as a
 // shell, running in the main checkout.
@@ -102,15 +102,12 @@ type Session struct {
 	// git records where each worktree is, and Restore asks it, so a moved
 	// repository does not leave sessions pointing at old paths.
 	WorktreePath string `json:"-"`
-	// TmuxName names the session's terminal in its multiplexer. It kept the
-	// name from when tmux was the only multiplexer.
+	// TmuxName names the session's terminal on Vineyard's server. It kept
+	// the name from when sessions ran in tmux.
 	TmuxName string `json:"tmux_name"`
-	// Multiplexer names the multiplexer that runs the session's terminals,
-	// such as "tmux" or "vineyard" (see session.Manager.Terminals).
-	Multiplexer string `json:"multiplexer"`
-	// Protocol is the protocol of the Vineyard multiplexer that runs the
-	// session's terminals, when Multiplexer is "vineyard". Each protocol has
-	// a multiplexer of its own. 0 is that of sessions recorded before
+	// Protocol is the protocol of the server that runs the session's
+	// terminals. Each protocol has a server of its own. 0 is that of
+	// sessions recorded before
 	// protocols were, which run on the one socket protocols 1 to 3 shared.
 	Protocol int `json:"protocol,omitempty"`
 	// Status is the last known lifecycle state.
@@ -142,7 +139,6 @@ func (s Session) Equal(o Session) bool {
 		s.BaseCommit == o.BaseCommit &&
 		s.WorktreePath == o.WorktreePath &&
 		s.TmuxName == o.TmuxName &&
-		s.Multiplexer == o.Multiplexer &&
 		s.Protocol == o.Protocol &&
 		s.Status == o.Status &&
 		s.AutoYes == o.AutoYes &&
@@ -153,7 +149,7 @@ func (s Session) Equal(o Session) bool {
 		s.CreatedAt.Equal(o.CreatedAt)
 }
 
-// ShellName is the tmux session name of the session's shell, a plain shell in
+// ShellName is the terminal name of the session's shell, a plain shell in
 // its worktree for running commands next to the agent.
 func (s Session) ShellName() string { return s.TmuxName + "-shell" }
 
@@ -172,7 +168,7 @@ func newID(title string, now time.Time) string {
 }
 
 // Slug reduces s to lowercase letters, digits, and single dashes, which are
-// safe in branch names, tmux session names, and paths.
+// safe in branch names, terminal names, and paths.
 func Slug(s, fallback string) string {
 	var b strings.Builder
 	dash := false

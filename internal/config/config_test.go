@@ -299,13 +299,12 @@ func TestSave_RoundTripsThroughLoad(t *testing.T) {
 		AutoYes:        true,
 		Profiles: []Profile{
 			{Name: "claude", Program: "claude"},
-			{Name: "yolo", Program: "claude --dangerously-skip-permissions", Multiplexer: MultiplexerVineyard},
+			{Name: "yolo", Program: "claude --dangerously-skip-permissions"},
 			{Name: "dev server", Program: "npm run dev", MainCheckout: true},
 		},
 		DisabledProfiles: []string{"terminal"},
 		WorktreeDir:      "../worktrees",
 		Templates:        []Template{{Name: "fix", Text: "Fix #{{.ID}}.\n\nThen stop.\n"}},
-		Multiplexer:      MultiplexerTmux,
 		ListWidth:        28,
 		List:             ListConfig{Issues: IssuesBefore, IssuePicker: IssuesBefore, Subagents: false, Branch: true, DiffStats: false, AutoTag: true},
 		Recap:            RecapConfig{Prompts: RecapCollapsed, Responses: RecapOff, Recaps: RecapExpanded},
@@ -323,22 +322,20 @@ func TestSave_RoundTripsThroughLoad(t *testing.T) {
 	}
 }
 
-// New sessions run on Vineyard's server unless the configuration or their
-// profile says tmux. An empty multiplexer, which files saved while it meant
-// "auto" hold, is Vineyard's server; an unknown one is an error.
-func TestMultiplexerFor(t *testing.T) {
-	cfg, err := Load(writeConfig(t, "multiplexer = ''\n[[profiles]]\nname = 'old'\nprogram = 'claude'\nmultiplexer = 'tmux'\n"))
-	if err != nil {
-		t.Fatal(err)
+// Sessions once ran in tmux too, by the multiplexer key. A file that still
+// asks for tmux, for every session or one profile's, fails to load; one that
+// names Vineyard's server, as files saved then do, loads.
+func TestLoad_RefusesTmux(t *testing.T) {
+	if _, err := Load(writeConfig(t, "multiplexer = 'vineyard'\n[[profiles]]\nname = 'old'\nprogram = 'claude'\nmultiplexer = 'vineyard'\n")); err != nil {
+		t.Errorf("a file naming Vineyard's server: %v", err)
 	}
-	if got := cfg.MultiplexerFor(Profile{Name: "claude"}); got != MultiplexerVineyard {
-		t.Errorf("default multiplexer = %q, want %q", got, MultiplexerVineyard)
-	}
-	if got := cfg.MultiplexerFor(cfg.Profiles[0]); got != MultiplexerTmux {
-		t.Errorf("profile multiplexer = %q, want %q", got, MultiplexerTmux)
-	}
-	if _, err := Load(writeConfig(t, "multiplexer = 'screen'")); err == nil {
-		t.Error("an unknown multiplexer was accepted")
+	for _, content := range []string{
+		"multiplexer = 'tmux'\n",
+		"[[profiles]]\nname = 'old'\nprogram = 'claude'\nmultiplexer = 'tmux'\n",
+	} {
+		if _, err := Load(writeConfig(t, content)); err == nil || !strings.Contains(err.Error(), "no longer runs sessions in tmux") {
+			t.Errorf("%q: err = %v, want one saying tmux is gone", content, err)
+		}
 	}
 }
 

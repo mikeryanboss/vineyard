@@ -1,7 +1,7 @@
 # Vineyard
 
 Run several coding agents in parallel from one terminal. Each agent gets its
-own git worktree, branch, and tmux session, so agents never edit the same
+own git worktree, branch, and terminal, so agents never edit the same
 checkout. It follows [claude-squad](https://github.com/smtg-ai/claude-squad)'s
 model, rebuilt on Bubble Tea v2.
 
@@ -19,12 +19,12 @@ model, rebuilt on Bubble Tea v2.
   issue tracker. Start an agent from an issue, and see which session works on
   which issue.
 - **Persistent.** Agents keep running after you quit, in Vineyard's own
-  terminal server or in tmux; the next launch picks them up.
+  terminal server; the next launch picks them up.
 
 ## Install
 
-Requires git 2.48 or newer. tmux is optional: Vineyard runs agents in its own
-terminal server, and in tmux for sessions you start there.
+Requires git 2.48 or newer. Vineyard runs agents in its own terminal server
+and needs no tmux.
 
 Download a Linux or macOS build from the
 [releases](https://github.com/mikeryanboss/vineyard/releases), or build with
@@ -75,7 +75,7 @@ subagent it opens the subagent's view, and on a tab it opens the tab, as
 `enter` does there. The wheel moves the selection in the list, stopping at its
 ends, and scrolls the pane. Scrolling the preview forwards mouse wheel events to
 an agent that draws fullscreen with mouse tracking, such as Claude Code, and
-otherwise shows the multiplexer's scrollback. Drag a session up or down to
+otherwise shows the terminal's scrollback. Drag a session up or down to
 reorder the list, and drag the pane's left border to resize the session column
 (saved as `list_width` in `.vineyard/config.toml`).
 
@@ -108,7 +108,6 @@ branch_prefix = "mboss/"              # defaults to your username
 auto_yes = false
 worktree_dir = ".vineyard/worktrees"  # relative to the repository, absolute, or ~/...
 diff_command = "hunk diff {base} --watch"  # run by enter on the Diff tab
-multiplexer = "vineyard"              # runs new sessions; or "tmux"
 status_bar = true                     # bar on attached terminals; ctrl+k toggles it
 peer_messages = true                  # let sessions message each other with vineyard send
 list_width = 30                       # session column width; omit to size with the window
@@ -131,7 +130,6 @@ disabled_profiles = ["terminal"]     # built-in profiles not to offer
 [[profiles]]
 name = "codex"
 program = "codex"
-multiplexer = "tmux"                  # this profile's sessions run in tmux
 
 [[profiles]]
 name = "dev server"
@@ -158,12 +156,9 @@ forks from `origin/HEAD`, even after a rebase or merge. The default is
 [Hunk](https://github.com/modem-dev/hunk). When the command is empty or its
 program is not installed, `enter` shows Vineyard's own diff full-screen instead.
 
-`multiplexer` chooses what runs new sessions: `vineyard`, Vineyard's own
-terminal server, or `tmux`. A profile's own `multiplexer` overrides it for the
-profile's sessions; `m` on a profile in the config screen cycles it. Each
-session keeps running where it started, so one Vineyard shows sessions in
-both side by side, and changing the setting moves no running session. A
-session in tmux when tmux is not installed shows as stopped and cannot start.
+Vineyard no longer runs sessions in tmux. A `multiplexer = "tmux"` left in the
+file, or a tmux session left in `.vineyard/sessions.json`, stops Vineyard with
+an error that says what to delete.
 
 ### Keys
 
@@ -252,7 +247,6 @@ next_pane = ["tab"]
 edit = ["enter"]
 remove = ["x", "delete"]                    # remove, disable, or enable a profile
 where = ["w"]                               # toggle a profile's main_checkout
-multiplexer = ["m"]                         # cycle a profile's multiplexer
 save = ["ctrl+s"]
 back = ["esc"]
 
@@ -332,20 +326,20 @@ current one.
 ## How it works
 
 A session is a branch, a worktree under `worktree_dir`, and the agent running
-in a detached terminal of a multiplexer. By default that is Vineyard's own
-terminal server, which works like tmux's: it runs in the background, runs each
+in a detached terminal of Vineyard's own terminal server, which works like
+tmux's: it runs in the background, runs each
 agent on a pseudo-terminal, mirrors it with a built-in terminal emulator, and
 keeps running after Vineyard quits until its last agent ends. An update of
 Vineyard that changes how it talks to that server starts a new one beside it:
 agents on the older server keep running until they end, and new sessions
 start on the new one. Vineyard still shows the older agents, and on Linux
-attaches to them through the older Vineyard that the server runs. `vineyard debug` prints the servers' sockets. A session in tmux runs on Vineyard's own tmux server
-(`tmux -L vineyard ls`). The preview mirrors the agent's screen. An agent whose
-screen keeps changing is working; one whose screen is still is waiting for
-you. Attaching hands the terminal to the agent until the detach key, ctrl+q by default.
-On Vineyard's server, a status bar on the attached terminal's last row lists
-the other sessions on it: ◑ running, ● waiting, and ✓ finished while you were
-attached. In tmux the status bar is tmux's. ctrl+k hides and shows it.
+attaches to them through the older Vineyard that the server runs. `vineyard debug` prints the servers' sockets. The preview mirrors the agent's
+screen. Claude Code tells the server whether it is working, waiting, or blocked
+on a question or a permission; for other agents, one whose screen keeps
+changing is working and one whose screen is still is waiting for you. Attaching hands the terminal to the agent until the detach key, ctrl+q by default.
+A status bar on the attached terminal's last row lists the other sessions:
+◆ blocked, ◑ running, ● waiting, and ✓ finished while you were attached.
+ctrl+k hides and shows it.
 
 You can run several Vineyards on one repository, for example one per terminal
 window; they share the session list and show each other's changes within a

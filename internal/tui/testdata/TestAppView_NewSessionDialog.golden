@@ -9,7 +9,7 @@
    ⑂ mboss/add-unit-│                                                                    │                   │
                     │  Profile                                                           │                   │
  ○ Docs pass        │  ‹ claude ›                                                        │                   │
-   ⑂ mboss/docs-pass│  Runs claude in a new worktree, on Vineyard's server.              │                   │
+   ⑂ mboss/docs-pass│  Runs claude in a new worktree.                                    │                   │
                     │                                                                    │                   │
  × Cache layer      │  Title                                                             │                   │
    ⑂ mboss/cache-lay│  What is this session for?                                         │                   │

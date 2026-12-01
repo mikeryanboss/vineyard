@@ -47,6 +47,22 @@ func (s Store) Load() ([]Session, error) {
 	if state.Version != stateVersion {
 		return nil, fmt.Errorf("%s: unsupported state version %d", s.path, state.Version)
 	}
+	// Sessions once ran in tmux too, and recorded where.
+	var recorded struct {
+		Sessions []struct {
+			Title       string `json:"title"`
+			TmuxName    string `json:"tmux_name"`
+			Multiplexer string `json:"multiplexer"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(content, &recorded); err != nil {
+		return nil, fmt.Errorf("%s: %w", s.path, err)
+	}
+	for _, r := range recorded.Sessions {
+		if r.Multiplexer == "tmux" {
+			return nil, fmt.Errorf("%s: session %q ran in tmux, which Vineyard no longer uses: end it (tmux -L vineyard kill-session -t %s) and delete its entry from the file", s.path, r.Title, r.TmuxName)
+		}
+	}
 	return state.Sessions, nil
 }
 

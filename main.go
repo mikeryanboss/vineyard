@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
@@ -23,7 +22,6 @@ import (
 	"github.com/mikeryanboss/vineyard/internal/recap"
 	"github.com/mikeryanboss/vineyard/internal/session"
 	"github.com/mikeryanboss/vineyard/internal/subagent"
-	"github.com/mikeryanboss/vineyard/internal/tmux"
 	"github.com/mikeryanboss/vineyard/internal/tui"
 	"github.com/mikeryanboss/vineyard/internal/vterm"
 )
@@ -194,12 +192,8 @@ func runTUI(program string, autoYes bool, issue int) (err error) {
 	if err != nil {
 		return err
 	}
-	terminals := multiplexers(vineyards.current())
-	managed := map[string]session.Terminal{}
-	for name, t := range terminals {
-		managed[name] = t
-	}
-	manager := session.NewManager(repo, managed, cfg.Multiplexer, config.ProjectName(repo.Root))
+	server := vineyards.current()
+	manager := session.NewManager(repo, server, config.ProjectName(repo.Root))
 	manager.Protocol = vterm.Protocol()
 	manager.Older = func(protocol int) session.Terminal { return vineyards.Older(protocol) }
 	manager.Protocols = vineyards.protocols
@@ -234,7 +228,7 @@ func runTUI(program string, autoYes bool, issue int) (err error) {
 		GrapesErr:  grapesErr,
 		Issue:      issue,
 	}
-	model := tui.NewModel(tui.LiveBackend{Manager: manager, Terminals: terminals, Older: vineyards.Older, Store: store, Leader: leader, Transcripts: subagent.NewReader(), Recaps: recap.NewReader(), Dir: dir}, sessions, opts)
+	model := tui.NewModel(tui.LiveBackend{Manager: manager, Terminal: server, Older: vineyards.Older, Store: store, Leader: leader, Transcripts: subagent.NewReader(), Recaps: recap.NewReader(), Dir: dir}, sessions, opts)
 
 	in, out, closeTTY, err := terminal()
 	if err != nil {
@@ -263,10 +257,8 @@ func loadGrapes(root string) (*embedded.Model, error) {
 }
 
 // terminal returns the files the TUI reads and draws on. Standard input and
-// output are preferred whenever they are terminals: attached tmux clients
-// inherit these files, and tmux refuses to run on a descriptor opened through
-// /dev/tty ("can't use /dev/tty"), which is what tea.OpenTTY returns. OpenTTY
-// remains the fallback for when standard streams are redirected.
+// output are preferred whenever they are terminals: attaching passes these files to
+// the server. OpenTTY remains the fallback for when standard streams are redirected.
 func terminal() (in, out *os.File, closeTTY func(), err error) {
 	if term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()) {
 		return os.Stdin, os.Stdout, func() {}, nil
@@ -283,39 +275,27 @@ func terminal() (in, out *os.File, closeTTY func(), err error) {
 	}, nil
 }
 
-// multiplexers returns the multiplexers available to run sessions, by name:
-// Vineyard's server, and tmux when it is installed.
-func multiplexers(server *vterm.Client) map[string]tui.Terminal {
-	terminals := map[string]tui.Terminal{config.MultiplexerVineyard: server}
-	if _, err := exec.LookPath("tmux"); err == nil {
-		terminals[config.MultiplexerTmux] = tmux.New(socketName())
-	}
-	return terminals
-}
+// defaultSocket names the sockets of Vineyard's servers, each followed by its
+// protocol.
+const defaultSocket = "vineyard"
 
-// socketName names the sockets of the multiplexers: tmux's, and, followed by
-// their protocols, Vineyard's own servers'. VINEYARD_SOCKET overrides it, which keeps
-// development runs away from real sessions.
+// socketName names the sockets of Vineyard's servers. VINEYARD_SOCKET
+// overrides it, which keeps development runs away from real sessions.
 func socketName() string {
 	if socket := os.Getenv("VINEYARD_SOCKET"); socket != "" {
 		return socket
 	}
-	return tmux.DefaultSocket
+	return defaultSocket
 }
 
 // debugLogLines is how many lines of each log debug prints.
 const debugLogLines = 15
 
-// runDebug prints what diagnosing a failure starts from: the multiplexers'
+// runDebug prints what diagnosing a failure starts from: the servers'
 // state, the data paths, each session's terminal, and the ends of the logs.
 // It starts no server and creates no files.
 func runDebug(stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "version:     %s\n", version)
-	if _, err := exec.LookPath("tmux"); err != nil {
-		fmt.Fprintf(stdout, "tmux socket: none, tmux not found\n")
-	} else {
-		fmt.Fprintf(stdout, "tmux socket: %s (tmux -L %s ls)\n", socketName(), socketName())
-	}
 	vineyards, err := newVineyards()
 	if err != nil {
 		fmt.Fprintf(stdout, "vineyard:    %v\n", err)
@@ -353,7 +333,6 @@ func runDebug(stdout, stderr io.Writer) int {
 	if cfgErr != nil {
 		fmt.Fprintf(stdout, "             unreadable, using defaults: %v\n", cfgErr)
 	}
-	fmt.Fprintf(stdout, "multiplexer: %s, for new sessions\n", cfg.Multiplexer)
 	store := session.NewStore(dir)
 	fmt.Fprintf(stdout, "sessions:    %s\n", store.Path())
 	printSessions(stdout, store, vineyards)
@@ -367,7 +346,7 @@ func runDebug(stdout, stderr io.Writer) int {
 	return 0
 }
 
-// printServer prints whether a Vineyard multiplexer runs, its terminals, and
+// printServer prints whether a server runs, its terminals, and
 // the end of its log.
 func printServer(w io.Writer, server *vterm.Client) {
 	info, err := server.Info()
@@ -402,32 +381,30 @@ func printTerminals(w io.Writer, info *vterm.ServerInfo) {
 	}
 }
 
-// printSessions prints each session's multiplexer, recorded status, and
-// whether its terminal runs.
+// printSessions prints each session's server, recorded status, and whether
+// its terminal runs.
 func printSessions(w io.Writer, store session.Store, vineyards *vineyards) {
 	sessions, err := store.Load()
 	if err != nil {
 		fmt.Fprintf(w, "             unreadable: %v\n", err)
 		return
 	}
-	terminals := multiplexers(vineyards.current())
+	current := vineyards.current()
 	for _, s := range sessions {
-		multiplexer, live := s.Multiplexer, "multiplexer unavailable"
-		t, ok := terminals[s.Multiplexer]
-		if s.Multiplexer == config.MultiplexerVineyard && s.Protocol != vterm.Protocol() {
-			multiplexer = "vineyard, on the socket of protocols 1 to 3"
+		server := "vineyard"
+		var t tui.Terminal = current
+		if s.Protocol != vterm.Protocol() {
+			server = "vineyard, on the socket of protocols 1 to 3"
 			if s.Protocol != 0 {
-				multiplexer = fmt.Sprintf("older vineyard, protocol %d", s.Protocol)
+				server = fmt.Sprintf("older vineyard, protocol %d", s.Protocol)
 			}
-			t, ok = vineyards.Older(s.Protocol), true
+			t = vineyards.Older(s.Protocol)
 		}
-		if ok {
-			live = "terminal gone"
-			if t.Exists(s.TmuxName) {
-				live = "terminal alive"
-			}
+		live := "terminal gone"
+		if t.Exists(s.TmuxName) {
+			live = "terminal alive"
 		}
-		fmt.Fprintf(w, "             %s: %s, %s, %s (%s)\n", s.Title, multiplexer, s.Status, live, s.TmuxName)
+		fmt.Fprintf(w, "             %s: %s, %s, %s (%s)\n", s.Title, server, s.Status, live, s.TmuxName)
 	}
 }
 
@@ -486,8 +463,8 @@ COMMANDS:
   version                   Print the version
   help                      Show this help
 
-Sessions keep running after vineyard exits, in Vineyard's own terminal server or
-in tmux (multiplexer in config.toml); the next launch picks them up.
+Sessions keep running after vineyard exits, in Vineyard's own terminal server;
+the next launch picks them up.
 Each repository keeps its configuration and sessions in .vineyard/ in its main checkout;
 only .vineyard/config.toml is meant to be committed.
 Agent sessions run on the socket "vineyard" (override with VINEYARD_SOCKET).

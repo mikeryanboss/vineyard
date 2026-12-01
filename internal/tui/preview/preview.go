@@ -1,5 +1,5 @@
 // Package preview mirrors a session's terminal: the live screen captured from
-// tmux, or its scrollback while the user scrolls.
+// Vineyard's server, or its scrollback while the user scrolls.
 package preview
 
 import (
@@ -35,7 +35,7 @@ func New(theme common.Theme) Model {
 }
 
 // SetSize sets the content area's size, which is also the size the agent's
-// tmux window is kept at.
+// terminal is kept at.
 func (m Model) SetSize(width, height int) Model {
 	if m.width == width && m.height == height && (width <= 0 || height <= 0 || m.rendered != "") {
 		return m

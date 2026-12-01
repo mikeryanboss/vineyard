@@ -1,8 +1,8 @@
 title = 'Remove tmux as a multiplexer'
-status = 'todo'
+status = 'done'
 priority = 'medium'
 labels = ['architecture']
 parent = 92
 blocked_by = [93]
 created = 2026-12-01T12:07:00Z
-updated = 2026-12-01T12:08:00Z
+updated = 2026-12-01T12:17:00Z

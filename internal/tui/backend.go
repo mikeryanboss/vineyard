@@ -3,7 +3,6 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os/exec"
 	"strings"
 	"time"
@@ -21,7 +20,7 @@ import (
 // calls it only from commands, never from Update, except for the attach
 // commands, which merely build a command and run nothing.
 //
-// Tests substitute a fake to drive the model without tmux or git.
+// Tests substitute a fake to drive the model without a server or git.
 type Backend interface {
 	New(opts session.NewOptions) session.Session
 	Start(s session.Session, width, height int) (session.Session, error)
@@ -37,9 +36,9 @@ type Backend interface {
 	SendEnter(s session.Session) error
 	Paste(s session.Session, text string) error
 	Wheel(s session.Session, x, y, n int) (bool, error)
-	// Statuses asks the multiplexers of sessions what each one's agent is
-	// doing, and returns the answers by session ID. It leaves out a session
-	// whose multiplexer keeps no statuses, and one whose terminal is gone.
+	// Statuses asks the servers of sessions what each one's agent is doing,
+	// and returns the answers by session ID. It leaves out a session whose
+	// server keeps no statuses, and one whose terminal is gone.
 	Statuses(sessions []session.Session) (map[string]session.TerminalStatus, error)
 	// AttachCommand and ShellAttachCommand hand the user's terminal to the
 	// session's agent or shell, as how says.
@@ -100,9 +99,8 @@ type Backend interface {
 	Templates(inline []config.Template) ([]config.Template, error)
 }
 
-// Terminal runs agents and shells in named terminals of a multiplexer: on
-// Vineyard's tmux server (*tmux.Client), or on Vineyard's own terminal server
-// (*vterm.Client). Each session runs in the multiplexer it names.
+// Terminal runs agents and shells in named terminals of Vineyard's server
+// (*vterm.Client). Each session runs on the server of the protocol it names.
 type Terminal interface {
 	session.Terminal
 	// Created returns when the named terminal started its program, to the
@@ -120,22 +118,20 @@ type Terminal interface {
 	// with mouse tracking enabled, and reports whether it took the wheel.
 	Wheel(name string, x, y, n int) (bool, error)
 	// Statuses returns what the program in each terminal is doing, by
-	// terminal name, or session.ErrNoStatuses when the multiplexer keeps no
-	// statuses.
+	// terminal name, or session.ErrNoStatuses when the server keeps none.
 	Statuses() (map[string]session.TerminalStatus, error)
 	// Attach hands the user's terminal to the named terminal until the user
 	// presses one of how's detach keys.
 	Attach(name string, how session.Attachment) tea.ExecCommand
 }
 
-// LiveBackend is the Backend backed by the multiplexers, git, and the session
-// store.
+// LiveBackend is the Backend backed by Vineyard's servers, git, and the
+// session store.
 type LiveBackend struct {
 	*session.Manager
-	// Terminals are the multiplexers available, by name, as in the Manager.
-	Terminals map[string]Terminal
-	// Older returns the Vineyard multiplexer of an earlier protocol, as the
-	// Manager's does.
+	// Terminal is this build's server, as in the Manager.
+	Terminal Terminal
+	// Older returns the server of an earlier protocol, as the Manager's does.
 	Older  func(protocol int) Terminal
 	Store  session.Store
 	Leader *session.Leader
@@ -150,16 +146,12 @@ type LiveBackend struct {
 	Dir string
 }
 
-// terminal returns the multiplexer that runs s, or one whose every call
-// fails when that multiplexer is not available.
+// terminal returns the server that runs s.
 func (b LiveBackend) terminal(s session.Session) Terminal {
-	if s.Multiplexer == config.MultiplexerVineyard && s.Protocol != b.Protocol {
+	if s.Protocol != b.Protocol {
 		return b.Older(s.Protocol)
 	}
-	if t, ok := b.Terminals[s.Multiplexer]; ok {
-		return t
-	}
-	return unavailable{s}
+	return b.Terminal
 }
 
 func (b LiveBackend) Add(s session.Session) error     { return b.Store.Add(s) }
@@ -199,22 +191,17 @@ func (b LiveBackend) Wheel(s session.Session, x, y, n int) (bool, error) {
 }
 
 func (b LiveBackend) Statuses(sessions []session.Session) (map[string]session.TerminalStatus, error) {
-	type multiplexer struct {
-		name     string
-		protocol int
-	}
-	asked := map[multiplexer]map[string]session.TerminalStatus{}
+	asked := map[int]map[string]session.TerminalStatus{} // by protocol
 	statuses := map[string]session.TerminalStatus{}
 	for _, s := range sessions {
-		m := multiplexer{s.Multiplexer, s.Protocol}
-		terminals, ok := asked[m]
+		terminals, ok := asked[s.Protocol]
 		if !ok {
 			var err error
 			terminals, err = b.terminal(s).Statuses()
 			if err != nil && !errors.Is(err, session.ErrNoStatuses) {
 				return nil, err
 			}
-			asked[m] = terminals
+			asked[s.Protocol] = terminals
 		}
 		if st, ok := terminals[s.TmuxName]; ok {
 			statuses[s.ID] = st
@@ -256,8 +243,8 @@ func (b LiveBackend) Subagents(s session.Session) (subagent.Conversation, error)
 	if err != nil {
 		return subagent.Conversation{}, err
 	}
-	// The terminal runs Claude Code itself, so it started with it. tmux
-	// counts whole seconds; an exiting Claude Code, as on a pause, writes
+	// The terminal runs Claude Code itself, so it started with it. Its start
+	// may be known only to the second; an exiting Claude Code, as on a pause, writes
 	// until the moment its successor starts, which may be within that
 	// second, while the successor needs longer than a second to start and be
 	// sent a prompt before it writes. So the second after counts as the start.
@@ -401,33 +388,3 @@ func (b LiveBackend) SaveConfig(cfg config.Config) error { return config.Save(b.
 func (b LiveBackend) Templates(inline []config.Template) ([]config.Template, error) {
 	return config.LoadTemplates(b.Dir, inline)
 }
-
-// unavailable is the multiplexer of a session whose multiplexer is not
-// available, such as tmux when it is not installed. It runs nothing.
-type unavailable struct{ s session.Session }
-
-func (u unavailable) err() error { return session.Unavailable(u.s) }
-
-func (u unavailable) Start(string, string, string, int, int) error { return u.err() }
-func (u unavailable) Exists(string) bool                           { return false }
-func (u unavailable) Kill(string) error                            { return nil }
-func (u unavailable) Created(string) (time.Time, error)            { return time.Time{}, u.err() }
-func (u unavailable) Capture(string) (string, error)               { return "", u.err() }
-func (u unavailable) CaptureHistory(string, int) (string, error)   { return "", u.err() }
-func (u unavailable) Resize(string, int, int) error                { return u.err() }
-func (u unavailable) SendEnter(string) error                       { return u.err() }
-func (u unavailable) SendKeys(string, ...string) error             { return u.err() }
-func (u unavailable) Paste(string, string) error                   { return u.err() }
-func (u unavailable) Wheel(string, int, int, int) (bool, error)    { return false, u.err() }
-func (u unavailable) Statuses() (map[string]session.TerminalStatus, error) {
-	return nil, session.ErrNoStatuses
-}
-func (u unavailable) Attach(string, session.Attachment) tea.ExecCommand { return failing{u.err()} }
-
-// failing is a command that fails with err without running anything.
-type failing struct{ err error }
-
-func (f failing) Run() error          { return f.err }
-func (f failing) SetStdin(io.Reader)  {}
-func (f failing) SetStdout(io.Writer) {}
-func (f failing) SetStderr(io.Writer) {}

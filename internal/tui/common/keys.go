@@ -91,10 +91,8 @@ type SettingsKeys struct {
 	Edit     key.Binding
 	Remove   key.Binding
 	Where    key.Binding
-	// Multiplexer cycles a profile's multiplexer.
-	Multiplexer key.Binding
-	Save        key.Binding
-	Back        key.Binding
+	Save     key.Binding
+	Back     key.Binding
 }
 
 // FormKeys act while typing into the new-session dialog or a config value.
@@ -195,17 +193,16 @@ func NewKeyMap(keys config.Keys) KeyMap {
 			Back:          b("pane", "back"),
 		},
 		Settings: SettingsKeys{
-			Up:          b("settings", "up"),
-			Down:        b("settings", "down"),
-			Left:        b("settings", "left"),
-			Right:       b("settings", "right"),
-			NextPane:    b("settings", "next_pane"),
-			Edit:        b("settings", "edit"),
-			Remove:      b("settings", "remove"),
-			Where:       b("settings", "where"),
-			Multiplexer: b("settings", "multiplexer"),
-			Save:        b("settings", "save"),
-			Back:        b("settings", "back"),
+			Up:       b("settings", "up"),
+			Down:     b("settings", "down"),
+			Left:     b("settings", "left"),
+			Right:    b("settings", "right"),
+			NextPane: b("settings", "next_pane"),
+			Edit:     b("settings", "edit"),
+			Remove:   b("settings", "remove"),
+			Where:    b("settings", "where"),
+			Save:     b("settings", "save"),
+			Back:     b("settings", "back"),
 		},
 		Form: FormKeys{
 			Submit:     b("form", "submit"),
