@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/mikeryanboss/vineyard/internal/agent"
 	"github.com/mikeryanboss/vineyard/internal/config"
 	"github.com/mikeryanboss/vineyard/internal/git"
 	"github.com/mikeryanboss/vineyard/internal/session"
@@ -70,7 +71,7 @@ func runSend(to, message string, stdout io.Writer) error {
 		return fmt.Errorf("cannot send a message to %q from itself", target.Address())
 	}
 
-	agents, err := claudeAgents()
+	agents, err := agent.ClaudeCodes()
 	if err != nil {
 		return err
 	}
@@ -219,7 +220,7 @@ func formatPeerMessage(from string, replyable bool, body string) string {
 		return fmt.Sprintf("<peer_message from=\"%s\">\n%s\n</peer_message>",
 			xmlAttrEscaper.Replace(from), body)
 	}
-	reply := "vineyard send " + session.ShellQuote(from) + " '...'"
+	reply := "vineyard send " + agent.ShellQuote(from) + " '...'"
 	return fmt.Sprintf("<peer_message from=\"%s\" reply=\"%s\">\n%s\n</peer_message>",
 		xmlAttrEscaper.Replace(from), xmlAttrEscaper.Replace(reply), body)
 }

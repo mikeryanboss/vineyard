@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// agent starts a terminal on s whose program is called name and prints what
+// fakeAgent starts a terminal on s whose program is called name and prints what
 // the returned print function is given, and writes the keys it is sent to the
 // file the returned input function reads.
-func agent(t *testing.T, s *Server, name string) (print func(text string), input func() string) {
+func fakeAgent(t *testing.T, s *Server, name string) (print func(text string), input func() string) {
 	t.Helper()
 	dir := t.TempDir()
 	fifo, typed := filepath.Join(dir, "feed"), filepath.Join(dir, "typed")
@@ -47,11 +47,11 @@ func agent(t *testing.T, s *Server, name string) (print func(text string), input
 	return print, input
 }
 
-// reporter is an agent whose program reports its status with the returned
+// reporter is a fakeAgent whose program reports its status with the returned
 // report function.
 func reporter(t *testing.T, s *Server, name string) (report func(body string), input func() string) {
 	t.Helper()
-	print, input := agent(t, s, name)
+	print, input := fakeAgent(t, s, name)
 	return func(body string) { print("\x1b]7501;" + body + "\x1b\\") }, input
 }
 
@@ -114,7 +114,7 @@ func TestTextsAreTypedWhenTheProgramWaits(t *testing.T) {
 // still, and not while the screen is blank.
 func TestTextsWaitForAStillScreen(t *testing.T) {
 	s := New()
-	print, input := agent(t, s, "aider")
+	print, input := fakeAgent(t, s, "aider")
 	if _, err := s.Type("a", "one"); err != nil {
 		t.Fatal(err)
 	}

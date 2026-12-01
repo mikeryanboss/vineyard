@@ -31,7 +31,8 @@ Runs):
   the checkout Vineyard runs in, adds the worktree with relative links
   (`git worktree add --relative-paths`, git 2.48+), and launches the program
   sized to the preview pane. A failed launch removes the worktree and branch
-  again. Claude Code launches with `--name <branch>` (`launchCommand`): other
+  again. Claude Code launches with `--name <branch>` (`Launch` in
+  `internal/agent/claude.go`): other
   Claude Code sessions list it, and message it, by that name instead of one
   derived from the worktree's directory. Its conversation keeps the name, so
   `--resume` passes none; a relaunch without a transcript passes it again.
@@ -130,7 +131,7 @@ once the branch merges.
 Recorded issues survive pausing, which removes the worktree.
 
 `vineyard sessions` (`sessions.go`) prints the same links as JSON for agents,
-computing each diff itself, with each session's `program` (`ProgramName`) and
+computing each diff itself, with each session's `program` (`agent.ProgramName`) and
 the names of the Claude Code agents whose working directory is the session's
 worktree. Claude Code keeps a file per running session in
 `$CLAUDE_CONFIG_DIR/sessions/<pid>.json` with its `pid`, `cwd`, and `name`; the
@@ -214,7 +215,7 @@ cycle entries from the keyboard. The view opens at the newest entry and follows
 new ones while scrolled to the bottom.
 
 `recapCmd` reads the transcripts only while the tab is shown, and only for
-`claude` and `agy` sessions (`hasRecap`): on switching to the tab, on selecting
+`claude` and `agy` sessions (`Agent.Recaps`): on switching to the tab, on selecting
 a session, and on each diff tick. `recap.Reader` keeps the byte offset reached
 in each transcript file (and `history.jsonl`) so subsequent polls parse only
 newly appended lines, resetting when a file is replaced or truncated. The latest
@@ -607,12 +608,12 @@ Every 100 ms each terminal checks the following, under its lock.
 
 - **Auto-yes** (`Start`'s `Typing`, `SetAutoYes`): a `blocked` report with
   `kind=permission` is answered once per report, with the keys
-  `session.PermissionAnswer` gives. Claude Code's trust prompt
+  the agent's `Allow` gives. Claude Code's trust prompt
   (`msg="trust this folder"`) preselects "No, exit" above "Yes, I trust this
   folder", so it takes Down and Enter; its other permission prompts preselect
   "Yes" and take Enter. A program that reports nothing is answered with Enter
   when its screen shows a known permission or trust prompt
-  (`session.AwaitingPermission`, `AwaitingTrust`), once per screen.
+  (the agent's `Asks`), once per screen.
 - **Queued texts** (`Start`'s prompt, `Send`): one at a time, in order, once
   the program waits for input. A reporting program waits when it reports
   `idle` or `done`. One that reports nothing waits when the status guess says
@@ -760,11 +761,11 @@ never pile up.
 ## Package Dependency Direction
 
 ```text
-main -> config, git, session, vterm, tui, grapes/embedded
-tui -> session, subagent, git, config, diff (via diffview), tui/*, grapes/embedded
+main -> config, git, session, agent, vterm, tui, grapes/embedded
+tui -> session, agent, subagent, git, config, diff (via diffview), tui/*, grapes/embedded
 tui/* -> tui/common, and data packages
-subagent -> session
-session -> git
+session -> agent, git
+agent -> recap, subagent
 git, diff, config -> standard library and format libraries
-vterm -> pty, vt, ultraviolet, net/rpc
+vterm -> agent, session, pty, vt, ultraviolet, net/rpc
 ```

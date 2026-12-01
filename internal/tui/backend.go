@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/mikeryanboss/vineyard/internal/agent"
 	"github.com/mikeryanboss/vineyard/internal/config"
 	"github.com/mikeryanboss/vineyard/internal/git"
 	"github.com/mikeryanboss/vineyard/internal/recap"
@@ -144,10 +145,6 @@ type LiveBackend struct {
 	// Transcripts reads Claude Code's transcripts, remembering where it left
 	// off in each.
 	Transcripts *subagent.Reader
-	// Recaps reads Claude Code and Antigravity CLI transcripts for prompts,
-	// final responses, and recaps, resuming unchanged files from their last
-	// read offset.
-	Recaps *recap.Reader
 	// Dir is the repository's .vineyard directory, which holds config.toml.
 	Dir string
 }
@@ -239,7 +236,7 @@ func (b LiveBackend) WheelShell(s session.Session, x, y, n int) (bool, error) {
 }
 
 func (b LiveBackend) OpenSubagent(s session.Session, position, total int) error {
-	return subagent.Open(terminalScreen{b.terminal(s), s.TmuxName}, position, total)
+	return agent.OpenSubagent(terminalScreen{b.terminal(s), s.TmuxName}, position, total)
 }
 
 func (b LiveBackend) Subagents(s session.Session) (subagent.Conversation, error) {
@@ -260,20 +257,7 @@ func (b LiveBackend) Subagents(s session.Session) (subagent.Conversation, error)
 }
 
 func (b LiveBackend) Conversation(s session.Session) (string, error) {
-	switch session.ProgramName(s.Program) {
-	case "claude":
-		dir, err := recap.ProjectsDir()
-		if err != nil {
-			return "", err
-		}
-		return subagent.ConversationID(recap.Dir(dir, s.WorktreePath))
-	case "agy":
-		if b.Manager != nil && b.Manager.Agy != nil {
-			return b.Manager.Agy.Conversation(s.WorktreePath)
-		}
-		return session.AgyConversation(s.WorktreePath)
-	}
-	return "", nil
+	return agent.For(s.Program).Conversation(s.WorktreePath)
 }
 
 func (b LiveBackend) SubagentEvents(s session.Session, id string) ([]subagent.Event, error) {
@@ -365,26 +349,7 @@ func (b LiveBackend) Branch(s session.Session) (string, error) {
 }
 
 func (b LiveBackend) Recap(s session.Session) (recap.Recap, error) {
-	switch session.ProgramName(s.Program) {
-	case "agy":
-		dir, err := recap.AntigravityDir()
-		if err != nil {
-			return recap.Recap{}, err
-		}
-		if b.Recaps != nil {
-			return b.Recaps.LoadAgy(dir, s.WorktreePath, s.Conversation)
-		}
-		return recap.LoadAgy(dir, s.WorktreePath, s.Conversation)
-	default:
-		dir, err := recap.ProjectsDir()
-		if err != nil {
-			return recap.Recap{}, err
-		}
-		if b.Recaps != nil {
-			return b.Recaps.Load(dir, s.WorktreePath)
-		}
-		return recap.Load(dir, s.WorktreePath)
-	}
+	return agent.For(s.Program).Recap(s.WorktreePath, s.Conversation)
 }
 
 func (b LiveBackend) SaveConfig(cfg config.Config) error { return config.Save(b.Dir, cfg) }

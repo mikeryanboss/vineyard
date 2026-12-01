@@ -36,14 +36,15 @@ main.go
 | Task | Start here | Then read |
 | --- | --- | --- |
 | CLI, flags, startup | `main.go` | `internal/config/config.go` |
-| `vineyard sessions`, Claude Code agent names | `sessions.go` | `launchCommand` in `internal/session/manager.go`; Grapes in `architecture.md` |
+| `vineyard sessions`, Claude Code agent names | `sessions.go` | `internal/agent/claude.go`; Grapes in `architecture.md` |
 | `vineyard send`, cross-harness peer messages | `send.go` | `internal/vterm/typing.go`; Peer Messages in `architecture.md` |
 | Debugging a failure, logs, driving the TUI | Debugging in `development.md` | `runDebug` in `main.go`, `scripts/drive` |
 | Session lifecycle (create, pause, resume, kill, push) | `internal/session/manager.go` | `internal/git/git.go` |
 | Session fields, persistence, locking | `internal/session/session.go`, `store.go` | `leader.go`, `lock_unix.go` |
 | Several Vineyards on one repository | Several Vineyards in `architecture.md` | `adopt` in `internal/tui/app.go` |
 | Agent status: reports and the screen guess | `internal/vterm/status.go` | `applyStatus` in `internal/tui/app.go`; Status Detection in `architecture.md` |
-| Typing into agents: first prompts, auto-yes, prompts on the screen | `internal/vterm/typing.go` | `internal/session/screen.go`; Typing Into Agents in `architecture.md` |
+| Typing into agents: first prompts, auto-yes, prompts on the screen | `internal/vterm/typing.go` | `internal/agent/`; Typing Into Agents in `architecture.md` |
+| What Vineyard knows about an agent program: launch, resume, prompts, transcripts | `internal/agent/` (a file per agent) | `For` in `internal/agent/agent.go` |
 | The server a session runs on | `terminal` in `internal/session/manager.go` and `internal/tui/backend.go` | `vineyards.go`; Protocols side by side in `architecture.md` |
 | Vineyard's server | `internal/vterm/daemon.go`, `client.go` | `vterm.go`, `attach.go`; Vineyard's Server in `architecture.md` |
 | Status bar of an attached terminal | `internal/vterm/bar.go`, `attach.go` | `attachment` in `internal/tui/app.go` |
@@ -81,7 +82,8 @@ internal/config/           config schema, defaults, data directory layout
 internal/git/              git CLI wrapper: worktrees, commits, pushes, diffs
 internal/vterm/            Vineyard's terminal server and its client
 internal/logfile/          the logs failures leave: append, restart past 1 MB, tail
-internal/session/          session model, lifecycle manager, store, screen detection
+internal/session/          session model, lifecycle manager, store
+internal/agent/            what Vineyard knows about each agent program, a file per agent
 internal/diff/             unified diff parser
 internal/recap/            Claude Code and Antigravity CLI transcripts: titles, prompts, responses, and recaps
 internal/subagent/         Claude Code's subagents: read from its transcripts and screen, opened by its keys

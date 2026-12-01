@@ -28,7 +28,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/mikeryanboss/vineyard/internal/session"
 )
 
 // Row is one subagent in Claude Code's list.
@@ -176,9 +175,6 @@ func Open(s Screen, position, total int) error {
 	screen, err := s.Capture()
 	if err != nil {
 		return err
-	}
-	if session.AwaitingPermission("claude", screen) || session.AwaitingTrust(screen) {
-		return errors.New("Claude Code is asking a question; attach and answer it first")
 	}
 	l, ok := Parse(screen)
 	if !ok || l.Len() != total {

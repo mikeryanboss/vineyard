@@ -1,0 +1,7 @@
+title = 'Keep what Vineyard knows about each agent in one package'
+status = 'done'
+priority = 'high'
+labels = ['architecture']
+parent = 92
+created = 2026-12-01T13:13:00Z
+updated = 2026-12-01T13:19:00Z

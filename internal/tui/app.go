@@ -23,6 +23,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/Mibokess/grapes/embedded"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/mikeryanboss/vineyard/internal/agent"
 	"github.com/mikeryanboss/vineyard/internal/config"
 	"github.com/mikeryanboss/vineyard/internal/git"
 	"github.com/mikeryanboss/vineyard/internal/prompt"
@@ -656,7 +657,7 @@ func (m Model) placeholder(s session.Session, ok bool) string {
 	case m.busy[s.ID]:
 		return "Working…"
 	case s.Status == session.StatusLoading:
-		return "Starting " + session.ProgramName(s.Program) + "…"
+		return "Starting " + agent.ProgramName(s.Program) + "…"
 	case s.Status == session.StatusPaused:
 		return strings.TrimSpace("Paused. The work is committed to " + s.Branch + ".\n" + common.PressTo(common.Keys.List.Resume, "resume"))
 	case s.Status == session.StatusStopped:
@@ -901,22 +902,16 @@ func (m Model) statusCmd() tea.Cmd {
 					hash := session.ScreenHash(screen)
 					st := screenStatus{id: s.ID, hash: hash}
 					st.status, st.known = statuses[s.ID]
+					listed := subagents && agent.For(s.Program).Subagents()
 					if prev, ok := hashes[s.ID]; ok && prev.hash == hash {
 						st.subagents = prev.subagents
-					} else if subagents && session.ProgramName(s.Program) == "claude" {
+					} else if listed {
 						st.subagents, _ = subagent.Parse(screen)
 					}
-					switch session.ProgramName(s.Program) {
-					case "claude":
-						if subagents {
-							st.conversation, st.conversationErr = backend.Subagents(s)
-						} else if lead {
-							st.conversation.ID, st.conversationErr = backend.Conversation(s)
-						}
-					case "agy":
-						if lead {
-							st.conversation.ID, st.conversationErr = backend.Conversation(s)
-						}
+					if listed {
+						st.conversation, st.conversationErr = backend.Subagents(s)
+					} else if lead {
+						st.conversation.ID, st.conversationErr = backend.Conversation(s)
 					}
 					results[i] = st
 				}
@@ -1023,7 +1018,7 @@ func (m Model) diffCmd() tea.Cmd {
 // recapCmd reads the selected session's recaps, while the recap tab is shown.
 func (m Model) recapCmd() tea.Cmd {
 	s, ok := m.selected()
-	if m.tab != tabRecap || !ok || !hasRecap(s) || m.shownAgent != "" {
+	if m.tab != tabRecap || !ok || !agent.For(s.Program).Recaps() || m.shownAgent != "" {
 		return nil
 	}
 	backend := m.backend
@@ -1701,18 +1696,14 @@ func (m *Model) refreshRecap() {
 	switch {
 	case !ok:
 		m.recap = m.recap.SetPlaceholder(noSession())
-	case !hasRecap(s):
-		m.recap = m.recap.SetPlaceholder("Recaps come from Claude Code and Antigravity CLI; this session runs " + session.ProgramName(s.Program) + ".")
+	case !agent.For(s.Program).Recaps():
+		m.recap = m.recap.SetPlaceholder("Recaps come from Claude Code and Antigravity CLI; this session runs " + agent.ProgramName(s.Program) + ".")
 	case r.id != s.ID:
 		m.recap = m.recap.SetPlaceholder("Reading recaps…")
 	case r.err != nil:
 		m.recap = m.recap.SetPlaceholder("Cannot read recaps: " + r.err.Error())
 	case !r.recap.Found:
-		agent := "Claude Code"
-		if session.ProgramName(s.Program) == "agy" {
-			agent = "Antigravity CLI"
-		}
-		m.recap = m.recap.SetPlaceholder(agent + " has no transcript for this session yet.")
+		m.recap = m.recap.SetPlaceholder(agent.For(s.Program).Name() + " has no transcript for this session yet.")
 	case len(r.recap.Entries) == 0:
 		m.recap = m.recap.SetPlaceholder("Nothing said in this session yet.")
 	default:
@@ -1806,19 +1797,6 @@ func (m Model) renderAgentRecap(a subagent.Agent) string {
 	b.WriteString(t.StyleFaint.Render("Prompt") + "\n")
 	b.WriteString(ansi.Wrap(a.Prompt, width, ""))
 	return b.String()
-}
-
-// isClaude reports whether s runs Claude Code, whose subagents vineyard lists.
-func isClaude(s session.Session) bool { return session.ProgramName(s.Program) == "claude" }
-
-// hasRecap reports whether vineyard reads conversation transcripts for s.
-func hasRecap(s session.Session) bool {
-	switch session.ProgramName(s.Program) {
-	case "claude", "agy":
-		return true
-	default:
-		return false
-	}
 }
 
 // issuesOf returns the grapes issues session s works on: the one it was
@@ -2017,7 +1995,7 @@ func (m Model) applyStatus(msg statusMsg) (tea.Model, tea.Cmd) {
 		}
 		if r.conversationErr != nil {
 			what := "conversation"
-			if isClaude(s) && m.opts.Config.List.Subagents {
+			if agent.For(s.Program).Subagents() && m.opts.Config.List.Subagents {
 				what = "subagents"
 			}
 			cmds = append(cmds, m.setError(fmt.Errorf("reading %s's %s: %w", s.Title, what, r.conversationErr)))
@@ -2096,7 +2074,7 @@ func (m *Model) showTab(t tab) tea.Cmd {
 func (m Model) profiles() []config.Profile {
 	profiles := m.opts.Config.ResolvedProfiles()
 	if m.opts.Program != "" {
-		profiles = []config.Profile{{Name: session.ProgramName(m.opts.Program), Program: m.opts.Program}}
+		profiles = []config.Profile{{Name: agent.ProgramName(m.opts.Program), Program: m.opts.Program}}
 	}
 	return profiles
 }
