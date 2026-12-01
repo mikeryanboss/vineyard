@@ -191,20 +191,6 @@ func TestRun_SessionsPrintsIssuesAndAgents(t *testing.T) {
 	}
 }
 
-// Vineyard's server is always available, tmux only when it is installed.
-func TestMultiplexers_WithoutTmux(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	t.Setenv("TMPDIR", t.TempDir())
-	vineyards, err := newVineyards()
-	if err != nil {
-		t.Fatal(err)
-	}
-	terminals := multiplexers(vineyards.current())
-	if _, ok := terminals[config.MultiplexerVineyard].(*vterm.Client); !ok || len(terminals) != 1 {
-		t.Errorf("multiplexers = %v, want Vineyard's server alone", terminals)
-	}
-}
-
 // fakeServer answers Version and Exists, which servers of every protocol
 // answer alike, and Capture, as one of protocol, running the terminal "a",
 // would.

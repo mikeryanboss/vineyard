@@ -25,7 +25,6 @@ func twoProfiles() config.Config {
 		BranchPrefix:     "mboss/",
 		Profiles:         []config.Profile{{Name: "codex", Program: "codex --full-auto"}},
 		DisabledProfiles: []string{"terminal"},
-		Multiplexer:      config.MultiplexerVineyard,
 	}
 }
 
@@ -252,26 +251,10 @@ func TestSettings_AnotherCategoryStartsAtItsFirstField(t *testing.T) {
 	}
 }
 
-// The default multiplexer switches between Vineyard's server and tmux, and m
-// cycles a profile's through the default, tmux, and Vineyard's server.
-func TestSettings_Multiplexers(t *testing.T) {
-	m, _ := press(newSettings(twoProfiles(), nil), "l", "j", "j", "j", "j", "j", "enter")
-	if got := m.Config().Multiplexer; got != config.MultiplexerTmux {
-		t.Fatalf("default multiplexer = %q, want tmux", got)
-	}
-	m, _ = press(m, "h", "j", "l", "j") // the second profile, terminal
-	for _, want := range []string{config.MultiplexerTmux, config.MultiplexerVineyard, ""} {
-		m, _ = press(m, "m")
-		if got := m.Config().Profiles[1].Multiplexer; got != want {
-			t.Fatalf("terminal's multiplexer = %q, want %q", got, want)
-		}
-	}
-}
-
 func TestSettings_StatusBarToggles(t *testing.T) {
 	cfg := twoProfiles()
 	cfg.StatusBar = true
-	m, _ := press(newSettings(cfg, nil), "l", "j", "j", "j", "j", "j", "j", "enter")
+	m, _ := press(newSettings(cfg, nil), "l", "j", "j", "j", "j", "j", "enter")
 	if m.Config().StatusBar {
 		t.Fatal("enter on the status bar field should turn it off")
 	}
@@ -284,7 +267,7 @@ func TestSettings_StatusBarToggles(t *testing.T) {
 func TestSettings_PeerMessagesToggles(t *testing.T) {
 	cfg := twoProfiles()
 	cfg.PeerMessages = true
-	m, _ := press(newSettings(cfg, nil), "l", "j", "j", "j", "j", "j", "j", "j", "enter")
+	m, _ := press(newSettings(cfg, nil), "l", "j", "j", "j", "j", "j", "j", "enter")
 	if m.Config().PeerMessages {
 		t.Fatal("enter on the peer messages field should turn it off")
 	}
@@ -295,7 +278,7 @@ func TestSettings_PeerMessagesToggles(t *testing.T) {
 }
 
 func TestSettings_EditListWidth(t *testing.T) {
-	m, _ := press(newSettings(twoProfiles(), nil), "l", "j", "j", "j", "j", "j", "j", "j", "j", "enter")
+	m, _ := press(newSettings(twoProfiles(), nil), "l", "j", "j", "j", "j", "j", "j", "j", "enter")
 	for range len("auto") {
 		m, _ = m.Update(testutil.Key("backspace"))
 	}

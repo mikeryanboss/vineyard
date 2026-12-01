@@ -7,14 +7,14 @@ set -euo pipefail
 usage() {
 	cat <<'USAGE'
 usage: scripts/drive <command> [args]
-  init <repo> [multiplexer]       make a throwaway repository, configured for a multiplexer
+  init <repo>                     make a throwaway repository
   start <binary> <repo> [flags]   run <binary> [flags] in <repo>, in a 120x35 window
   keys <key>...                   press keys, as tmux names them: n, Enter, Escape, C-q
   type <text>                     type text
   screen [seconds] [-e]           after seconds (default 1), print the non-blank lines
                                   of the screen; -e prints all of it, with colours
   exit                            print Vineyard's stderr and exit status, once it exited
-  stop                            end the window, and the development multiplexers
+  stop                            end the window, and the development servers
 The window's tmux server is vineyard-drive-<checkout>, and Vineyard's
 VINEYARD_SOCKET is vineyard-drive-dev-<checkout>, where <checkout> is the name
 of the directory holding this script's repository or worktree.
@@ -23,8 +23,7 @@ USAGE
 }
 
 # The window runs on a tmux server of its own, and Vineyard on sockets named
-# differently: VINEYARD_SOCKET names Vineyard's tmux socket too. Both names
-# end in the name of this script's checkout, unique per worktree, so agents
+# differently. Both names end in the name of this script's checkout, unique per worktree, so agents
 # in other worktrees drive builds of their own beside this one.
 checkout=$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")
 outer=(tmux -L "vineyard-drive-$checkout")
@@ -42,8 +41,6 @@ init)
 	rm -rf "$1"
 	git init -q -b main "$1"
 	git -C "$1" -c user.name=drive -c user.email=drive@example.com commit -q --allow-empty -m init
-	mkdir -p "$1/.vineyard"
-	printf 'multiplexer = "%s"\n' "${2:-vineyard}" >"$1/.vineyard/config.toml"
 	;;
 start)
 	[ $# -ge 2 ] || usage
@@ -75,8 +72,7 @@ exit)
 	;;
 stop)
 	"${outer[@]}" kill-server 2>/dev/null || true
-	tmux -L "$socket" kill-server 2>/dev/null || true
-	# Vineyard multiplexers of every protocol: each has a socket of its own.
+	# Vineyard's servers of every protocol: each has a socket of its own.
 	pkill -f -- "server ${TMPDIR:-/tmp}/vineyard-$(id -u)/$socket(-p[0-9]+)?\$" || true
 	;;
 *)

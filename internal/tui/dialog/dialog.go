@@ -418,18 +418,11 @@ func (d *NewSession) blocks() []block {
 	return blocks
 }
 
-// profileSummary says what a session of profile p runs, where, and in which
-// multiplexer.
+// profileSummary says what a session of profile p runs and where.
 func profileSummary(p config.Profile) string {
 	summary := "Runs " + p.Program + " in a new worktree"
 	if p.MainCheckout {
 		summary = "Runs " + p.Program + " in the main checkout"
-	}
-	switch p.Multiplexer {
-	case config.MultiplexerTmux:
-		summary += ", in tmux"
-	case config.MultiplexerVineyard:
-		summary += ", on Vineyard's server"
 	}
 	return summary + "."
 }

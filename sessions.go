@@ -58,7 +58,7 @@ func runSessions(stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	sessions, err := session.NewManager(repo, nil, "", "").Locate(saved, worktreeDir)
+	sessions, err := session.NewManager(repo, nil, "").Locate(saved, worktreeDir)
 	if err != nil {
 		return err
 	}

@@ -8,23 +8,19 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/mikeryanboss/vineyard/internal/config"
 	"github.com/mikeryanboss/vineyard/internal/git"
 	"github.com/mikeryanboss/vineyard/internal/recap"
 )
 
-// Terminal runs programs in named, detachable terminal sessions: a
-// multiplexer, such as tmux (*tmux.Client) or Vineyard's own server
-// (*vterm.Client).
+// Terminal runs programs in named, detachable terminal sessions: Vineyard's
+// server (*vterm.Client).
 type Terminal interface {
 	Start(name, dir, program string, width, height int) error
 	Exists(name string) bool
@@ -55,7 +51,7 @@ type Attachment struct {
 
 // Peer is a session an attached terminal's status bar lists.
 type Peer struct {
-	// Terminal names its terminal in the multiplexer.
+	// Terminal names its terminal on the server.
 	Terminal string `json:"terminal"`
 	Title    string `json:"title"`
 }
@@ -67,21 +63,17 @@ type Peer struct {
 // the results in its update loop, so they must not touch anything else.
 type Manager struct {
 	Repo git.Repo
-	// Terminals are the multiplexers available, by name. Each session runs
-	// in the one its Multiplexer names.
-	Terminals map[string]Terminal
-	// Default is the multiplexer of new sessions that name none, and of saved
-	// sessions that recorded none and run nowhere.
-	Default string
+	// Terminal is this build's server, which runs new sessions.
+	Terminal Terminal
 	// Project names the repository in terminal names, which share one
 	// socket across repositories.
 	Project string
-	// Protocol is the protocol of the Vineyard multiplexer in Terminals.
-	// Sessions recorded with another run on the Vineyard multiplexer that
-	// Older returns for it, which an earlier Vineyard started.
+	// Protocol is the protocol of Terminal. Sessions recorded with another
+	// run on the server that Older returns for it, which an earlier Vineyard
+	// started.
 	Protocol int
 	Older    func(protocol int) Terminal
-	// Protocols returns the protocols of the Vineyard multiplexers there are
+	// Protocols returns the protocols of the servers there are
 	// sockets for, in whose terminals Restore, Kill, and Pause look for
 	// agents.
 	Protocols func() ([]int, error)
@@ -93,42 +85,27 @@ type Manager struct {
 }
 
 // NewManager returns a manager for repo, named project in terminal names,
-// whose sessions run in terminals, the multiplexers by name.
-func NewManager(repo git.Repo, terminals map[string]Terminal, defaultMultiplexer, project string) *Manager {
+// whose new sessions run on terminal.
+func NewManager(repo git.Repo, terminal Terminal, project string) *Manager {
 	return &Manager{
-		Repo:      repo,
-		Terminals: terminals,
-		Default:   defaultMultiplexer,
-		Project:   project,
-		Agy:       NewAgyReader(),
-		now:       time.Now,
+		Repo:     repo,
+		Terminal: terminal,
+		Project:  project,
+		Agy:      NewAgyReader(),
+		now:      time.Now,
 	}
 }
 
 // ErrOlderMultiplexer is the error of operations on a terminal that runs on
-// the Vineyard multiplexer of another protocol, which this Vineyard cannot
-// perform there.
+// the server of another protocol, which this Vineyard cannot perform there.
 var ErrOlderMultiplexer = errors.New("this agent runs on an older Vineyard multiplexer")
 
-// terminal returns the multiplexer that runs s.
-func (m *Manager) terminal(s Session) (Terminal, error) {
-	if s.Multiplexer == config.MultiplexerVineyard && s.Protocol != m.Protocol {
-		return m.Older(s.Protocol), nil
+// terminal returns the server that runs s.
+func (m *Manager) terminal(s Session) Terminal {
+	if s.Protocol != m.Protocol {
+		return m.Older(s.Protocol)
 	}
-	t, ok := m.Terminals[s.Multiplexer]
-	if !ok {
-		return nil, Unavailable(s)
-	}
-	return t, nil
-}
-
-// Unavailable is the error of an operation on s's terminals when s's
-// multiplexer is not available.
-func Unavailable(s Session) error {
-	if s.Multiplexer == "tmux" {
-		return fmt.Errorf("session %q runs in tmux, which is not installed", s.Title)
-	}
-	return fmt.Errorf("session %q runs in %s, which is not available", s.Title, s.Multiplexer)
+	return m.Terminal
 }
 
 // NewOptions describe a session to create.
@@ -147,9 +124,6 @@ type NewOptions struct {
 	// MainCheckout runs the program in the main checkout instead of a new
 	// worktree and branch.
 	MainCheckout bool
-	// Multiplexer names the multiplexer that runs the session; empty means
-	// the manager's Default.
-	Multiplexer string
 }
 
 // New describes a session without creating anything, so the TUI can show it
@@ -162,10 +136,6 @@ func (m *Manager) New(opts NewOptions) Session {
 		branch = strconv.Itoa(opts.Issue) + "/" + Slug(opts.Title, id)
 	}
 	path := filepath.Join(opts.WorktreeDir, id)
-	multiplexer := opts.Multiplexer
-	if multiplexer == "" {
-		multiplexer = m.Default
-	}
 	if opts.MainCheckout {
 		branch, path = "", m.Repo.Root
 	}
@@ -181,7 +151,6 @@ func (m *Manager) New(opts NewOptions) Session {
 		AutoYes:       opts.AutoYes,
 		PendingPrompt: opts.Prompt,
 		MainCheckout:  opts.MainCheckout,
-		Multiplexer:   multiplexer,
 		CreatedAt:     now,
 	}
 }
@@ -192,13 +161,8 @@ func (m *Manager) New(opts NewOptions) Session {
 // a failed start leaves nothing behind. A main-checkout session only launches
 // its program there.
 func (m *Manager) Start(s Session, width, height int) (Session, error) {
-	if s.Multiplexer == config.MultiplexerVineyard {
-		s.Protocol = m.Protocol
-	}
-	terminal, err := m.terminal(s)
-	if err != nil {
-		return s, err
-	}
+	s.Protocol = m.Protocol
+	terminal := m.Terminal
 	if s.MainCheckout {
 		base, err := git.Head(s.WorktreePath)
 		if err != nil {
@@ -283,18 +247,15 @@ func (m *Manager) Pause(s Session) (Session, error) {
 // worktree, and any uncommitted work in it, is still on disk. Claude Code and
 // Antigravity CLI continue the conversation the agent was last seen in.
 func (m *Manager) Resume(s Session, width, height int) (Session, error) {
-	if s.Multiplexer == config.MultiplexerVineyard && s.Protocol != m.Protocol {
-		// The agent restarts on this Vineyard's multiplexer, unless it
-		// still runs on the older one.
+	if s.Protocol != m.Protocol {
+		// The agent restarts on this Vineyard's server, unless it still
+		// runs on the older one.
 		if m.Older(s.Protocol).Exists(s.TmuxName) {
 			return s, fmt.Errorf("resuming %q: %w", s.Title, ErrOlderMultiplexer)
 		}
 		s.Protocol = m.Protocol
 	}
-	terminal, err := m.terminal(s)
-	if err != nil {
-		return s, err
-	}
+	terminal := m.Terminal
 	if !s.MainCheckout && !git.IsWorktree(s.WorktreePath) {
 		checkout, err := git.BranchCheckout(m.Repo.Root, s.Branch)
 		if err != nil {
@@ -336,7 +297,7 @@ func launchCommand(s Session) string {
 	return s.Program + " --name " + ShellQuote(s.Branch)
 }
 
-// ShellQuote quotes s as one word for the shell both multiplexers run
+// ShellQuote quotes s as one word for the shell the server runs
 // programs with.
 func ShellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
@@ -619,10 +580,9 @@ func errMainCheckout(s Session, verb string) error {
 	return fmt.Errorf("%q runs in the main checkout; Vineyard does not %s it", s.Title, verb)
 }
 
-// stopTerminals ends the agent and the session's shell, if one is open, in
-// the multiplexer that runs the agent, whichever s records: one without the
-// terminal reports it ended. A multiplexer that is not available, such as
-// tmux when it is not installed, runs nothing to end.
+// stopTerminals ends the agent and the session's shell, if one is open, on
+// the server that runs the agent, whichever s records: one without the
+// terminal reports it ended.
 func (m *Manager) stopTerminals(s Session) error {
 	found, ok, err := m.Running(s)
 	if err != nil {
@@ -631,10 +591,7 @@ func (m *Manager) stopTerminals(s Session) error {
 	if ok {
 		s = found
 	}
-	terminal, err := m.terminal(s)
-	if err != nil {
-		return nil
-	}
+	terminal := m.terminal(s)
 	return errors.Join(terminal.Kill(s.TmuxName), terminal.Kill(s.ShellName()))
 }
 
@@ -643,10 +600,7 @@ func (m *Manager) EnsureShell(s Session, width, height int) error {
 	if !git.IsWorktree(s.WorktreePath) {
 		return fmt.Errorf("session %q has no worktree; resume it first", s.Title)
 	}
-	terminal, err := m.terminal(s)
-	if err != nil {
-		return err
-	}
+	terminal := m.terminal(s)
 	if terminal.Exists(s.ShellName()) {
 		return nil
 	}
@@ -676,11 +630,9 @@ func (m *Manager) Push(s Session) (Session, error) {
 // moved, is reconnected when it is at <worktreeDir>/<id>. Locate then finds
 // each session's worktree and branch.
 //
-// Each session's terminal is looked for in every multiplexer, its own first,
-// older Vineyard multiplexers included, and the session records the one
-// running it. A session whose terminal runs
-// nowhere becomes stopped; its worktree is left alone. One that recorded no
-// multiplexer, as sessions saved before sessions had one, gets Default.
+// Each session's terminal is looked for on every server, its own first,
+// older ones included, and the session records the one running it. A session
+// whose terminal runs nowhere becomes stopped; its worktree is left alone.
 func (m *Manager) Restore(sessions []Session, worktreeDir string) ([]Session, error) {
 	found, err := m.worktreesByID()
 	if err != nil {
@@ -714,40 +666,29 @@ func (m *Manager) Restore(sessions []Session, worktreeDir string) ([]Session, er
 				out[i].Status = StatusReady
 			}
 		}
-		if out[i].Multiplexer == "" {
-			out[i].Multiplexer = m.Default
-		}
 	}
 	return out, nil
 }
 
-// Running returns s recording where its terminal runs: in the multiplexer s
-// records, in any other, or in any older Vineyard multiplexer. A record can
-// name the wrong one, whatever wrote it. Trusted, it shows a running agent
-// stopped, and killing the session leaves the agent running.
+// Running returns s recording where its terminal runs: on the server of the
+// protocol s records, or of any other. A record can name the wrong one,
+// whatever wrote it. Trusted, it shows a running agent stopped, and killing
+// the session leaves the agent running.
 func (m *Manager) Running(s Session) (Session, bool, error) {
-	if t, err := m.terminal(s); err == nil && t.Exists(s.TmuxName) {
+	if m.terminal(s).Exists(s.TmuxName) {
 		return s, true, nil
 	}
-	for _, name := range slices.Sorted(maps.Keys(m.Terminals)) {
-		protocol := 0
-		if name == config.MultiplexerVineyard {
-			protocol = m.Protocol
-		}
-		recorded := name == s.Multiplexer && protocol == s.Protocol
-		if !recorded && m.Terminals[name].Exists(s.TmuxName) {
-			s.Multiplexer, s.Protocol = name, protocol
-			return s, true, nil
-		}
+	if s.Protocol != m.Protocol && m.Terminal.Exists(s.TmuxName) {
+		s.Protocol = m.Protocol
+		return s, true, nil
 	}
 	protocols, err := m.Protocols()
 	if err != nil {
 		return s, false, err
 	}
 	for _, protocol := range protocols {
-		recorded := s.Multiplexer == config.MultiplexerVineyard && protocol == s.Protocol
-		if protocol != m.Protocol && !recorded && m.Older(protocol).Exists(s.TmuxName) {
-			s.Multiplexer, s.Protocol = config.MultiplexerVineyard, protocol
+		if protocol != m.Protocol && protocol != s.Protocol && m.Older(protocol).Exists(s.TmuxName) {
+			s.Protocol = protocol
 			return s, true, nil
 		}
 	}

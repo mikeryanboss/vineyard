@@ -106,7 +106,7 @@ tmux is removed in #94, after stage 1. Stages 2 to 5 are filed once #93 has land
 ## Acceptance Criteria
 - [x] #93 is done: the server records statuses and every reader on Vineyard's server uses them.
 - [x] The tmux decision is recorded here as a `[DECISION]` comment.
-- [ ] #94 is done: tmux is removed.
+- [x] #94 is done: tmux is removed.
 - [ ] Stages 2 and 3 are filed as sub-issues, with #24 linked or folded into stage 2, and done.
 - [ ] Stages 4 and 5 are filed as research sub-issues and their outcomes recorded.
 

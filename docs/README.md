@@ -6,12 +6,11 @@ links only as far as the task requires.
 ## What Vineyard Is
 
 A Go terminal application that runs coding agents in parallel. A session is one
-agent program in a detached terminal of a multiplexer, tmux or Vineyard's own
-server, working in its own git worktree and branch. The TUI lists sessions,
+agent program in a detached terminal of Vineyard's own server, working in its own git worktree and branch. The TUI lists sessions,
 mirrors the selected agent's screen, shows its diff, its issue, and its
 conversation (prompts, responses, and Claude Code's recaps), lists Claude
 Code's subagents under it
-with their status, and hands the terminal to the multiplexer when the user
+with their status, and hands the terminal to the server when the user
 attaches. Its issues screen is the [grapes](https://github.com/Mibokess/grapes)
 issue tracker, embedded, and links each issue to the sessions working on it.
 
@@ -20,16 +19,16 @@ issue tracker, embedded, and links each issue to the sessions working on it.
 ```text
 main.go
   -> find the repository, load .vineyard/config.toml
-  -> make the multiplexers: Vineyard's server of this protocol, older ones on demand, and tmux when installed
+  -> make the clients of Vineyard's servers: this protocol's, and older ones on demand
   -> reconcile sessions.json with git worktrees and live terminals, under its lock;
-     each session runs in the multiplexer it records
+     each session runs on the server of the protocol it records
   -> load grapes for the repository's .grapes directory, if any
   -> run the root TUI model (internal/tui/app.go)
-       polls each session's multiplexer: selected screen (150ms), all screens (1s, quicker after a detach) -> running/ready
+       polls each session's server: selected screen (150ms), all statuses and screens (1s, quicker after a detach) -> running/ready/blocked
        reloads sessions.json (1s): other Vineyards on the repository change it
        polls git: selected diff, others' line counts (2s)
        runs lifecycle operations in commands -> result messages -> state
-  -> sessions keep running in their multiplexers after exit
+  -> sessions keep running on their servers after exit
 ```
 
 ## Where to Look
@@ -45,10 +44,9 @@ main.go
 | Several Vineyards on one repository | Several Vineyards in `architecture.md` | `adopt` in `internal/tui/app.go` |
 | Agent status: reports and the screen guess | `internal/vterm/status.go` | `applyStatus` in `internal/tui/app.go`; Status Detection in `architecture.md` |
 | Prompts on the screen (permission, trust) | `internal/session/screen.go` | `applyStatus` in `internal/tui/app.go` |
-| tmux commands | `internal/tmux/tmux.go` | `Terminal` in `internal/tui/backend.go` |
-| A session's multiplexer | `terminal` in `internal/session/manager.go` and `internal/tui/backend.go` | `multiplexers` in `main.go`; Multiplexers per Session in `architecture.md` |
+| The server a session runs on | `terminal` in `internal/session/manager.go` and `internal/tui/backend.go` | `vineyards.go`; Protocols side by side in `architecture.md` |
 | Vineyard's server | `internal/vterm/daemon.go`, `client.go` | `vterm.go`, `attach.go`; Vineyard's Server in `architecture.md` |
-| Status bar of an attached terminal | `internal/vterm/bar.go`, `attach.go` | `attachment` in `internal/tui/app.go`; `AttachCommand` in `internal/tmux/tmux.go` |
+| Status bar of an attached terminal | `internal/vterm/bar.go`, `attach.go` | `attachment` in `internal/tui/app.go` |
 | Servers of several protocols, after an update | `vineyards.go` | Protocols side by side in `architecture.md` |
 | Diff collection | `internal/git/diff.go` | |
 | Diff parsing, changed-word ranges | `internal/diff/diff.go` | |
@@ -81,8 +79,7 @@ sessions.go                `vineyard sessions`: sessions, their program, issues,
 send.go                    `vineyard send` and `drain`: cross-harness peer messages between sessions
 internal/config/           config schema, defaults, data directory layout
 internal/git/              git CLI wrapper: worktrees, commits, pushes, diffs
-internal/tmux/             tmux client on Vineyard's private socket
-internal/vterm/            Vineyard's own multiplexer: background server and its client
+internal/vterm/            Vineyard's terminal server and its client
 internal/logfile/          the logs failures leave: append, restart past 1 MB, tail
 internal/session/          session model, lifecycle manager, store, screen detection
 internal/diff/             unified diff parser
@@ -90,7 +87,7 @@ internal/recap/            Claude Code and Antigravity CLI transcripts: titles, 
 internal/subagent/         Claude Code's subagents: read from its transcripts and screen, opened by its keys
 internal/prompt/           rendering an issue session's prompt from a template
 internal/tui/app.go        root Bubble Tea model
-internal/tui/backend.go    the root model's seam to the multiplexer, git, and storage
+internal/tui/backend.go    the root model's seam to the server, git, and storage
 internal/tui/list/         session list view
 internal/tui/preview/      terminal mirror view
 internal/tui/diffview/     diff view
@@ -109,7 +106,7 @@ scripts/drive              drives a development build in tmux, for debugging and
 
 ## Invariants Worth Knowing
 
-- Nothing blocks `Update`. Every tmux, git, or file operation runs in a command
+- Nothing blocks `Update`. Every server, git, or file operation runs in a command
   and reports back with a message. Building an `*exec.Cmd` for attach is the
   only exception, and it runs nothing.
 - Session operations return updated `Session` values instead of mutating
@@ -119,7 +116,7 @@ scripts/drive              drives a development build in tmux, for debugging and
 - Vineyard's server is the one place that decides what a terminal's program
   is doing; ask it (`Statuses`) instead of judging screens. Saved statuses can
   be stale, so pending prompts depend on a fresh answer, not on `Status`.
-  Where the multiplexer keeps no statuses, a screen counts as "still" only
+  Where the server keeps no statuses, as before protocol 8, a screen counts as "still" only
   after two equal fingerprints.
 - Diffs never touch the worktree's index; the agent is working in it.
 - Killing a session keeps its branch whenever the branch has commits.
@@ -135,9 +132,8 @@ scripts/drive              drives a development build in tmux, for debugging and
   in every Vineyard.
 - Never press Esc in Claude Code unless the screen shows its agent list
   focused: anywhere else Esc interrupts the agent.
-- Vineyard uses its own tmux socket (`vineyard`, or `VINEYARD_SOCKET`), so
-  its key bindings never reach the user's own tmux server. Vineyard's server
-  uses the same name, followed by its protocol (`vineyard-p3`).
+- Vineyard's server listens on a socket named `vineyard`, or
+  `VINEYARD_SOCKET`, followed by its protocol (`vineyard-p8`).
 - Change `protocol` in `internal/vterm/daemon.go` with any change to the
   server's calls. A running server outlives the Vineyard that started it, so
   each protocol's server has its own socket: after an update, agents keep

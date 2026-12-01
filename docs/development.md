@@ -8,8 +8,7 @@ go vet ./...
 go build .
 ```
 
-Some tests need `git` and `tmux`. The tmux tests use a throwaway socket and
-skip themselves when tmux is not installed.
+Some tests need `git`.
 
 ## Dev Container
 
@@ -47,7 +46,7 @@ Podman:
 
 Vineyard keeps its data in the repository it runs in, so run development
 builds in a throwaway repository, never in this checkout, and on their own
-socket (`VINEYARD_SOCKET` names tmux's and Vineyard's server's):
+socket (`VINEYARD_SOCKET` names Vineyard's server's):
 
 ```sh
 go build -o /tmp/vy/vineyard .
@@ -57,13 +56,6 @@ cd /tmp/vy/demo && VINEYARD_SOCKET=vy-dev /tmp/vy/vineyard -p bash
 
 `-p bash` makes every session a plain shell, which is enough to exercise
 creation, preview, attach, diff, and lifecycle without starting real agents.
-
-New sessions run on Vineyard's own server. To exercise tmux, set it in the
-throwaway repository's configuration, or on one profile:
-
-```sh
-printf 'multiplexer = "tmux"\n' >> /tmp/vy/demo/.vineyard/config.toml
-```
 
 Vineyard's server outlives the development build. A rebuilt Vineyard of another
 `protocol` starts a server of its own beside it, and can only tell whether the
@@ -78,7 +70,7 @@ before driving the TUI. Each step costs more context than the one before.
 
 1. **`vineyard debug`**, in the repository, on the user's socket. It starts
    nothing and prints, in about 30 lines: whether Vineyard's server runs, its
-   process and protocol, its terminals; each session's multiplexer, recorded
+   process and protocol, its terminals; each session's server, recorded
    status, and whether its terminal is alive; and the ends of two logs.
    - `<socket>.log`, Vineyard's server's: its start and stop, and each
      terminal's start and exit, with the exit status and the last lines of
@@ -98,18 +90,17 @@ before driving the TUI. Each step costs more context than the one before.
 
    ```sh
    go build -o .grapes/<id>/tmp/vineyard .
-   scripts/drive init .grapes/<id>/tmp/demo vineyard   # or tmux
+   scripts/drive init .grapes/<id>/tmp/demo
    scripts/drive start .grapes/<id>/tmp/vineyard .grapes/<id>/tmp/demo -p bash
    scripts/drive keys n; scripts/drive type fix; scripts/drive keys Enter
    scripts/drive screen 2        # the screen, 2 seconds on
    scripts/drive exit            # Vineyard's stderr and exit status, once it quit
    socket=vineyard-drive-dev-$(basename "$PWD")   # drive's VINEYARD_SOCKET
    (cd .grapes/<id>/tmp/demo && VINEYARD_SOCKET=$socket ../vineyard debug)
-   scripts/drive stop            # the window, and the development multiplexers
+   scripts/drive stop            # the window, and the development servers
    ```
 
-   It keeps the traps out of the way: its tmux server is not on the
-   `VINEYARD_SOCKET` name, which names Vineyard's tmux socket too; the window
+   It keeps the traps out of the way: the window
    outlives Vineyard, so its exit can be read; and `stop` ends the
    development server without `pkill -f` patterns that match the shell
    running them. Both names end in the directory name of the checkout that
@@ -124,7 +115,7 @@ build in turn on the same repository.
 
 Grapes' three test styles are used here:
 
-- Unit tests for data packages: `diff`, `git`, `session`, `config`, `tmux`.
+- Unit tests for data packages: `diff`, `git`, `session`, `config`.
 - Interaction tests that send `tea.KeyPressMsg` and mouse messages to a model
   and assert on state or emitted messages. `testutil.Key("enter")` builds key presses.
 - Golden tests that render a model and compare it, with ANSI codes stripped, to
@@ -225,7 +216,7 @@ keeps only the newest waiting run, and its release includes them all.
 
 GoReleaser (`.goreleaser.yaml`) publishes static Linux and macOS archives for
 amd64 and arm64, with the tag stamped into `main.version`. There is no Windows
-build: sessions run in tmux, and WSL uses the Linux archive. Then the workflow
+build: the server needs Unix sockets and pseudo-terminals, and WSL uses the Linux archive. Then the workflow
 requests the tag from the Go module mirror, proxy.golang.org, so that
 `go install …@latest` installs it within a minute; otherwise the mirror may take
 30 minutes to offer it. `go install …@latest` shows the module version Go
@@ -258,7 +249,7 @@ goreleaser release --snapshot --clean --skip=publish   # writes dist/; delete it
 | Issues screen, issue tab, or session–issue links | `tui/app.go` (`issuesOf`, `showSessions`, `showIssues`, `refreshIssue`) | `app_grapes_test.go` |
 | Issue session prompts, example templates | `prompt/prompt.go`, `config/templates/`, `tui/dialog/dialog.go` (`ForIssue`) | `prompt_test.go`, `dialog_test.go`, `app_grapes_test.go` |
 | What a failure leaves for diagnosis | `vterm/daemon.go` (server log), `tui/app.go` (`setError`, `logPanic`), `runDebug` in `main.go` | `TestInfoAndLogDescribeTheServer`, `TestApp_LogsErrorsAndPanics`, `TestRun_DebugPrintsPaths` |
-| Server calls (`vterm.Service`) | `vterm/daemon.go`, `vterm/client.go`; raise `protocol` | `client_test.go`, `TestVineyards`, `TestOlderVineyardMultiplexer` |
+| Server calls (`vterm.Service`) | `vterm/daemon.go`, `vterm/client.go`; raise `protocol` | `client_test.go`, `TestVineyards`, `TestOlderServer` |
 | What grapes exposes | grapes' `embedded/` package, then `go get` the release here | grapes' `embedded_test.go`, `app_grapes_test.go` |
 
 ### Changing grapes alongside vineyard

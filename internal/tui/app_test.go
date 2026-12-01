@@ -360,7 +360,7 @@ func newTestModel(t *testing.T, sessions []session.Session) (Model, *fakeBackend
 	tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
 	backend := &fakeBackend{screen: "✻ Thinking…\n\n> fix the redirect", diff: sampleDiff, file: slices.Clone(sessions)}
 	m := NewModel(backend, sessions, Options{
-		Config:     config.Config{DefaultProgram: "claude", BranchPrefix: "test/", WorktreeDir: ".vineyard/worktrees", Multiplexer: config.MultiplexerVineyard, List: config.DefaultList()},
+		Config:     config.Config{DefaultProgram: "claude", BranchPrefix: "test/", WorktreeDir: ".vineyard/worktrees", List: config.DefaultList()},
 		RepoName:   "shop",
 		RepoRoot:   "/src/shop",
 		Version:    "0.1.0",
@@ -630,7 +630,7 @@ func TestApp_StatusFollowsScreenChanges(t *testing.T) {
 	}
 	m = send(m, polled(true, screenStatus{id: id, gone: true}))
 	if got := statusOf(m, id); got != session.StatusStopped {
-		t.Errorf("vanished tmux session: status = %s, want stopped", got)
+		t.Errorf("vanished terminal: status = %s, want stopped", got)
 	}
 }
 
@@ -1235,15 +1235,15 @@ func TestApp_EnterOnPreviewAttachesAndOnRecapZooms(t *testing.T) {
 }
 
 // An attached terminal's status bar shows as configured, names the session
-// attached to, and lists the active sessions in the attached one's multiplexer, which its server can sample,
-// but for the agent attached to; attached to a shell, it lists its agent too.
+// attached to, and lists the active sessions on the attached one's server,
+// which it can sample, but for the agent attached to; attached to a shell, it lists its agent too.
 // Its colours suit the terminal's background.
 func TestApp_AttachListsTheOtherSessionsInTheStatusBar(t *testing.T) {
 	sessions := testutil.Sessions()
 	for i := range sessions {
 		sessions[i].TmuxName = "vineyard-shop-" + sessions[i].ID
 	}
-	sessions = append(sessions, session.Session{ID: "tmux-6", Title: "In tmux", Program: "claude", Status: session.StatusRunning, Multiplexer: config.MultiplexerTmux})
+	sessions = append(sessions, session.Session{ID: "older-6", Title: "On an older server", Program: "claude", Status: session.StatusRunning, Protocol: 3})
 	m, backend := newTestModel(t, sessions)
 	m.opts.Config.StatusBar = true
 	if s, _ := m.selected(); s.ID != "login-1" {

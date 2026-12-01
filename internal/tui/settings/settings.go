@@ -50,7 +50,6 @@ const (
 	idAutoYes
 	idWorktreeDir
 	idDiffCommand
-	idMultiplexer
 	idStatusBar
 	idPeerMessages
 	idListWidth
@@ -76,10 +75,6 @@ type field struct {
 }
 
 var categories = []string{"General", "Profiles", "Session list", "Recap"}
-
-// profileMultiplexers are the multiplexers m cycles a profile through: the
-// configured default (""), then each one.
-var profileMultiplexers = []string{"", config.MultiplexerTmux, config.MultiplexerVineyard}
 
 type editMode int
 
@@ -172,7 +167,6 @@ func (m Model) fields() []field {
 			{id: idAutoYes, label: "Auto-yes for new sessions", kind: fieldEnum, options: []string{"off", "on"}},
 			{id: idWorktreeDir, label: "Worktree directory", kind: fieldText},
 			{id: idDiffCommand, label: "Diff tool", kind: fieldText},
-			{id: idMultiplexer, label: "Multiplexer", kind: fieldEnum, options: []string{config.MultiplexerVineyard, config.MultiplexerTmux}},
 			{id: idStatusBar, label: "Status bar while attached", kind: fieldEnum, options: []string{"on", "off"}},
 			{id: idPeerMessages, label: "Peer messages", kind: fieldEnum, options: []string{"on", "off"}},
 			{id: idListWidth, label: "Session list width", kind: fieldText},
@@ -224,8 +218,6 @@ func (m Model) value(f field) string {
 		return m.cfg.WorktreeDir
 	case idDiffCommand:
 		return m.cfg.DiffCommand
-	case idMultiplexer:
-		return m.cfg.Multiplexer
 	case idStatusBar:
 		if m.cfg.StatusBar {
 			return "on"
@@ -304,8 +296,6 @@ func (m *Model) setValue(f field, v string) {
 		m.cfg.WorktreeDir = v
 	case idDiffCommand:
 		m.cfg.DiffCommand = v
-	case idMultiplexer:
-		m.cfg.Multiplexer = v
 	case idStatusBar:
 		m.cfg.StatusBar = v == "on"
 	case idPeerMessages:
@@ -446,12 +436,6 @@ func (m Model) updateNavigating(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		if f, ok := m.currentField(); ok && f.kind == fieldProfile {
 			p := &m.cfg.Profiles[f.profile]
 			p.MainCheckout = !p.MainCheckout
-		}
-	case key.Matches(msg, keys.Multiplexer):
-		if f, ok := m.currentField(); ok && f.kind == fieldProfile {
-			p := &m.cfg.Profiles[f.profile]
-			i := slices.Index(profileMultiplexers, p.Multiplexer)
-			p.Multiplexer = profileMultiplexers[(i+1)%len(profileMultiplexers)]
 		}
 	}
 	return m, nil
@@ -724,7 +708,7 @@ func (m Model) Hints() [][2]string {
 		case config.IsBuiltin(name):
 			remove = "disable"
 		}
-		hints = append(hints, [2]string{hint(keys.Where), "worktree/main checkout"}, [2]string{hint(keys.Multiplexer), "multiplexer"}, [2]string{hint(keys.Remove), remove})
+		hints = append(hints, [2]string{hint(keys.Where), "worktree/main checkout"}, [2]string{hint(keys.Remove), remove})
 	}
 	return append(hints, [2]string{hint(keys.Save), "save"}, [2]string{hint(keys.Back), "back"})
 }
@@ -795,9 +779,6 @@ func (m Model) View() string {
 		}
 		if f.kind == fieldProfile && m.cfg.Profiles[f.profile].MainCheckout {
 			value += t.StyleFaint.Render("  in the main checkout")
-		}
-		if f.kind == fieldProfile && m.cfg.Profiles[f.profile].Multiplexer != "" {
-			value += t.StyleFaint.Render("  in " + m.cfg.Profiles[f.profile].Multiplexer)
 		}
 		if f.kind == fieldProfile && m.cfg.Disabled(m.cfg.Profiles[f.profile].Name) {
 			value += t.StyleFaint.Render("  disabled")

@@ -82,17 +82,16 @@ func DefaultKeys() Keys {
 			"back":           {"esc", "h", "left", "q"},
 		},
 		"settings": {
-			"up":          {"k", "up"},
-			"down":        {"j", "down"},
-			"left":        {"h", "left"},
-			"right":       {"l", "right"},
-			"next_pane":   {"tab"},
-			"edit":        {"enter"},
-			"remove":      {"x", "delete"},
-			"where":       {"w"},
-			"multiplexer": {"m"},
-			"save":        {"ctrl+s"},
-			"back":        {"esc"},
+			"up":        {"k", "up"},
+			"down":      {"j", "down"},
+			"left":      {"h", "left"},
+			"right":     {"l", "right"},
+			"next_pane": {"tab"},
+			"edit":      {"enter"},
+			"remove":    {"x", "delete"},
+			"where":     {"w"},
+			"save":      {"ctrl+s"},
+			"back":      {"esc"},
 		},
 		"form": {
 			"submit":      {"enter"},
@@ -234,8 +233,8 @@ func checkKey(name string) error {
 }
 
 // checkAttached returns an error unless names are keys an attached terminal
-// can act on, each ctrl and a letter, or ctrl+\: both multiplexers find those
-// in what the user's terminal sends, as one byte. ctrl+i and ctrl+m send tab
+// can act on, each ctrl and a letter, or ctrl+\: the server finds those in
+// what the user's terminal sends, as one byte. ctrl+i and ctrl+m send tab
 // and enter.
 func checkAttached(names []string) error {
 	for _, name := range names {

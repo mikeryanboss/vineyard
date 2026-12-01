@@ -182,13 +182,13 @@ func initSendTestRepo(t *testing.T) (repo, wtClaude, wtAgy string, store session
 		{
 			ID: "fix-111111", Title: "fix", Program: "claude",
 			Branch: "7/fix", BaseCommit: base,
-			TmuxName: "term-claude", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(),
+			TmuxName: "term-claude", Protocol: vterm.Protocol(),
 			Status: session.StatusRunning,
 		},
 		{
 			ID: "coms-222222", Title: "coms", Program: "agy",
 			Branch: "8/coms", BaseCommit: base,
-			TmuxName: "term-agy", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(),
+			TmuxName: "term-agy", Protocol: vterm.Protocol(),
 			Status: session.StatusRunning,
 		},
 	} {
@@ -269,10 +269,10 @@ func TestRun_SendRefusesInvalidCallsAndClaudeToClaude(t *testing.T) {
 
 	// Add a paused session and two main-checkout sessions sharing "main".
 	for _, s := range []session.Session{
-		{ID: "paused-333333", Title: "paused", Branch: "9/paused", TmuxName: "term-paused", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(), Status: session.StatusPaused},
-		{ID: "dead-444444", Title: "dead", Branch: "10/dead", TmuxName: "term-dead", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(), Status: session.StatusRunning},
-		{ID: "m1-555555", Title: "m1", MainCheckout: true, TmuxName: "term-m1", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(), Status: session.StatusRunning},
-		{ID: "m2-666666", Title: "m2", MainCheckout: true, TmuxName: "term-m2", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(), Status: session.StatusRunning},
+		{ID: "paused-333333", Title: "paused", Branch: "9/paused", TmuxName: "term-paused", Protocol: vterm.Protocol(), Status: session.StatusPaused},
+		{ID: "dead-444444", Title: "dead", Branch: "10/dead", TmuxName: "term-dead", Protocol: vterm.Protocol(), Status: session.StatusRunning},
+		{ID: "m1-555555", Title: "m1", MainCheckout: true, TmuxName: "term-m1", Protocol: vterm.Protocol(), Status: session.StatusRunning},
+		{ID: "m2-666666", Title: "m2", MainCheckout: true, TmuxName: "term-m2", Protocol: vterm.Protocol(), Status: session.StatusRunning},
 	} {
 		if err := store.Add(s); err != nil {
 			t.Fatal(err)
@@ -355,7 +355,7 @@ func TestRun_SendQueuesWhileBusyAndDeliversInOrderOnceReady(t *testing.T) {
 	if err := store.Replace(session.Session{
 		ID: "fix-111111", Title: "fix", Program: "claude",
 		Branch: "7/fix", PendingPrompt: "initial task",
-		TmuxName: "term-claude", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(),
+		TmuxName: "term-claude", Protocol: vterm.Protocol(),
 		Status: session.StatusRunning,
 	}); err != nil {
 		t.Fatal(err)
@@ -401,7 +401,7 @@ func TestRun_SendQueuesWhileBusyAndDeliversInOrderOnceReady(t *testing.T) {
 	if err := store.Replace(session.Session{
 		ID: "fix-111111", Title: "fix", Program: "claude",
 		Branch: "7/fix", PendingPrompt: "",
-		TmuxName: "term-claude", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(),
+		TmuxName: "term-claude", Protocol: vterm.Protocol(),
 		Status: session.StatusRunning,
 	}); err != nil {
 		t.Fatal(err)
@@ -449,7 +449,7 @@ func TestRun_PeerMessagesDisabledMarksHelpAndStopsSendAndDrain(t *testing.T) {
 	if err := store.Replace(session.Session{
 		ID: "fix-111111", Title: "fix", Program: "claude",
 		Branch: "7/fix", PendingPrompt: "busy",
-		TmuxName: "term-claude", Multiplexer: config.MultiplexerVineyard, Protocol: vterm.Protocol(),
+		TmuxName: "term-claude", Protocol: vterm.Protocol(),
 		Status: session.StatusRunning,
 	}); err != nil {
 		t.Fatal(err)

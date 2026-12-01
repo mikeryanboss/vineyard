@@ -113,10 +113,7 @@ func runSend(to, message string, stdout io.Writer) error {
 	if !ok {
 		return fmt.Errorf("session %q is not running", to)
 	}
-	term, err := env.terminal(running)
-	if err != nil {
-		return err
-	}
+	term := env.terminal(running)
 	screen1, err := term.Capture(running.TmuxName)
 	if err != nil {
 		if !term.Exists(running.TmuxName) {
@@ -235,11 +232,7 @@ func runDrain(repoRoot, id string) error {
 			_, _ = d.Pop()
 			return nil
 		}
-		term, err := env.terminal(running)
-		if err != nil {
-			_, _ = d.Pop()
-			return err
-		}
+		term := env.terminal(running)
 		screen1, err := term.Capture(running.TmuxName)
 		if err != nil {
 			if !term.Exists(running.TmuxName) {
@@ -287,7 +280,7 @@ type sendEnv struct {
 	peerMessages bool
 	store        session.Store
 	vineyards    *vineyards
-	terminals    map[string]tui.Terminal
+	server       *vterm.Client
 	manager      *session.Manager
 }
 
@@ -305,12 +298,8 @@ func openSendEnv(repo git.Repo) (*sendEnv, error) {
 	if err != nil {
 		return nil, err
 	}
-	terminals := multiplexers(vy.current())
-	managed := map[string]session.Terminal{}
-	for name, t := range terminals {
-		managed[name] = t
-	}
-	mgr := session.NewManager(repo, managed, cfg.Multiplexer, config.ProjectName(repo.Root))
+	server := vy.current()
+	mgr := session.NewManager(repo, server, config.ProjectName(repo.Root))
 	mgr.Protocol = vterm.Protocol()
 	mgr.Older = func(protocol int) session.Terminal { return vy.Older(protocol) }
 	mgr.Protocols = vy.protocols
@@ -321,20 +310,16 @@ func openSendEnv(repo git.Repo) (*sendEnv, error) {
 		peerMessages: cfg.PeerMessages,
 		store:        session.NewStore(dir),
 		vineyards:    vy,
-		terminals:    terminals,
+		server:       server,
 		manager:      mgr,
 	}, nil
 }
 
-func (e *sendEnv) terminal(s session.Session) (tui.Terminal, error) {
-	if s.Multiplexer == config.MultiplexerVineyard && s.Protocol != vterm.Protocol() {
-		return e.vineyards.Older(s.Protocol), nil
+func (e *sendEnv) terminal(s session.Session) tui.Terminal {
+	if s.Protocol != vterm.Protocol() {
+		return e.vineyards.Older(s.Protocol)
 	}
-	t, ok := e.terminals[s.Multiplexer]
-	if !ok {
-		return nil, session.Unavailable(s)
-	}
-	return t, nil
+	return e.server
 }
 
 // resolveSender finds the session owning e.repo.Checkout, if a single session

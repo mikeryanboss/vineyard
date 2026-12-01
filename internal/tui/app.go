@@ -45,7 +45,7 @@ const (
 	// statusInterval paces the status check of every session.
 	statusInterval = time.Second
 	// stillFor is how long a screen must stay unchanged to show that its
-	// agent waits, for a session whose multiplexer keeps no statuses.
+	// agent waits, for a session whose server keeps no statuses.
 	// Vineyard's server waits as long (stillFor in internal/vterm).
 	stillFor = 600 * time.Millisecond
 	// quickChecks status checks, quickInterval apart, follow a detach. No
@@ -117,7 +117,7 @@ type (
 		permission bool
 		trust      bool
 		gone       bool
-		// status is what the session's multiplexer says its agent is doing,
+		// status is what the session's server says its agent is doing,
 		// when known is set; otherwise the screen's fingerprints decide.
 		status session.TerminalStatus
 		known  bool
@@ -299,7 +299,7 @@ type Model struct {
 	hashes   map[string]seenScreen // last screen fingerprint per session
 	messages map[string]string     // what each blocked session's agent says it waits for
 	busy     map[string]bool       // sessions with a lifecycle operation in flight
-	sizes    map[string][2]int     // tmux window size last applied per session
+	sizes    map[string][2]int     // terminal size last applied per session
 	shownID  string                // session whose screen and diff are displayed
 	// subagents are the running subagents Claude Code lists on each
 	// session's screen, as of the last status poll that is believed.
@@ -558,7 +558,7 @@ func (m Model) paneContentSize() (int, int) {
 	return max(1, paneWidth-2), max(1, bodyHeight-3)
 }
 
-// agentSize is the size agents' tmux windows are kept at: the content area of
+// agentSize is the size agents' terminals are kept at: the content area of
 // the pane beside the list. Zooming leaves it alone, so agents never reflow.
 func (m Model) agentSize() (int, int) {
 	m.zoomed = false // m is a copy
@@ -2019,9 +2019,9 @@ func (m *Model) seeSubagents(id string, seen subagent.List) {
 	delete(m.fewer, id)
 }
 
-// applyStatus updates each session's status from what its multiplexer says
-// its agent is doing, or from fresh screen fingerprints when the multiplexer
-// keeps no statuses. If this process leads, it also answers prompts for
+// applyStatus updates each session's status from what its server says its
+// agent is doing, or from fresh screen fingerprints when the server keeps no
+// statuses. If this process leads, it also answers prompts for
 // auto-yes sessions and delivers pending prompts.
 func (m Model) applyStatus(msg statusMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
@@ -2161,10 +2161,6 @@ func (m Model) profiles() []config.Profile {
 	if m.opts.Program != "" {
 		profiles = []config.Profile{{Name: session.ProgramName(m.opts.Program), Program: m.opts.Program}}
 	}
-	// Each names its multiplexer, which the new session dialog shows.
-	for i, p := range profiles {
-		profiles[i].Multiplexer = m.opts.Config.MultiplexerFor(p)
-	}
 	return profiles
 }
 
@@ -2184,7 +2180,6 @@ func (m Model) createSession(msg common.NewSessionMsg, attach bool) (tea.Model, 
 		WorktreeDir:  worktreeDir,
 		Issue:        msg.Issue,
 		MainCheckout: msg.Profile.MainCheckout,
-		Multiplexer:  msg.Profile.Multiplexer,
 	})
 	m.issuesOpen = false // show the new session, even when started from an issue
 	m.sessions = append(m.sessions, s)
@@ -2617,7 +2612,7 @@ func (m Model) attach() (tea.Model, tea.Cmd) {
 
 // attachment says how to attach to s's agent, or its shell: with the
 // configured keys and status bar, which names s, then lists the active
-// sessions in s's multiplexer, and of its protocol, those its server can
+// sessions on s's server, those it can
 // sample, but for the agent attached to.
 func (m Model) attachment(s session.Session, shell bool) session.Attachment {
 	how := session.Attachment{
@@ -2628,7 +2623,7 @@ func (m Model) attachment(s session.Session, shell bool) session.Attachment {
 		Dark:      m.theme.IsDark,
 	}
 	for _, p := range m.sessions {
-		if (p.ID != s.ID || shell) && p.Multiplexer == s.Multiplexer && p.Protocol == s.Protocol && p.Status.Active() {
+		if (p.ID != s.ID || shell) && p.Protocol == s.Protocol && p.Status.Active() {
 			how.Peers = append(how.Peers, session.Peer{Terminal: p.TmuxName, Title: p.Title})
 		}
 	}

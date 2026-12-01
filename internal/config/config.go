@@ -31,8 +31,6 @@ type Profile struct {
 	// MainCheckout runs the program in the repository's main checkout instead
 	// of a new worktree and branch, as for a terminal beside the agents.
 	MainCheckout bool `toml:"main_checkout,omitempty"`
-	// Multiplexer runs the profile's sessions, instead of Config.Multiplexer.
-	Multiplexer string `toml:"multiplexer,omitempty"`
 }
 
 // Config is the user configuration.
@@ -61,10 +59,6 @@ type Config struct {
 	// Templates are prompt templates for sessions started from an issue,
 	// beside those in the templates directory.
 	Templates []Template `toml:"templates,omitempty"`
-	// Multiplexer runs new sessions whose profile names none:
-	// MultiplexerVineyard or MultiplexerTmux. Each session keeps running in
-	// the multiplexer it started in.
-	Multiplexer string `toml:"multiplexer"`
 	// StatusBar shows a status bar on every attached terminal, until its
 	// key (keys.global.status_bar) hides it.
 	StatusBar bool `toml:"status_bar"`
@@ -156,21 +150,6 @@ func DefaultRecap() RecapConfig {
 // MinListWidth is the narrowest session list column allowed, in cells.
 const MinListWidth = 16
 
-// MultiplexerFor returns the multiplexer that runs sessions of profile p.
-func (c Config) MultiplexerFor(p Profile) string {
-	if p.Multiplexer != "" {
-		return p.Multiplexer
-	}
-	return c.Multiplexer
-}
-
-// The multiplexers that can run agents.
-const (
-	MultiplexerTmux = "tmux"
-	// MultiplexerVineyard is Vineyard's own terminal server.
-	MultiplexerVineyard = "vineyard"
-)
-
 // Defaults returns the configuration used when no file exists.
 func Defaults() Config {
 	return Config{
@@ -178,7 +157,6 @@ func Defaults() Config {
 		BranchPrefix:   defaultBranchPrefix(),
 		WorktreeDir:    filepath.Join(DirName, "worktrees"),
 		DiffCommand:    "hunk diff {base} --watch",
-		Multiplexer:    MultiplexerVineyard,
 		StatusBar:      true,
 		PeerMessages:   true,
 		List:           DefaultList(),
@@ -361,15 +339,23 @@ func Load(dir string) (Config, error) {
 	if len(cfg.ResolvedProfiles()) == 0 {
 		return Defaults(), fmt.Errorf("%s: every profile is disabled", Path(dir))
 	}
-	// An empty multiplexer is the "auto" files saved before Vineyard's server
-	// became the default hold.
-	if cfg.Multiplexer == "" {
-		cfg.Multiplexer = MultiplexerVineyard
+	// Sessions once ran in tmux too, by the multiplexer key. Files that name
+	// Vineyard's server there lose the key when next saved.
+	var old struct {
+		Multiplexer string `toml:"multiplexer"`
+		Profiles    []struct {
+			Multiplexer string `toml:"multiplexer"`
+		} `toml:"profiles"`
 	}
-	for _, m := range append([]string{cfg.Multiplexer}, profileMultiplexers(cfg.Profiles)...) {
-		if m != MultiplexerVineyard && m != MultiplexerTmux {
-			return Defaults(), fmt.Errorf("%s: multiplexer %q: want %q or %q", Path(dir), m, MultiplexerVineyard, MultiplexerTmux)
-		}
+	if err := toml.Unmarshal(content, &old); err != nil {
+		return Defaults(), fmt.Errorf("%s: %w", Path(dir), err)
+	}
+	multiplexers := []string{old.Multiplexer}
+	for _, p := range old.Profiles {
+		multiplexers = append(multiplexers, p.Multiplexer)
+	}
+	if slices.Contains(multiplexers, "tmux") {
+		return Defaults(), fmt.Errorf(`%s: multiplexer = "tmux": Vineyard no longer runs sessions in tmux; delete the key`, Path(dir))
 	}
 	if cfg.ListWidth < 0 || (cfg.ListWidth > 0 && cfg.ListWidth < MinListWidth) {
 		return Defaults(), fmt.Errorf("%s: list_width %d: want 0 or at least %d", Path(dir), cfg.ListWidth, MinListWidth)
@@ -412,15 +398,4 @@ func Load(dir string) (Config, error) {
 		return Defaults(), fmt.Errorf("%s: %w", Path(dir), err)
 	}
 	return cfg, nil
-}
-
-// profileMultiplexers returns the multiplexers profiles name.
-func profileMultiplexers(profiles []Profile) []string {
-	var names []string
-	for _, p := range profiles {
-		if p.Multiplexer != "" {
-			names = append(names, p.Multiplexer)
-		}
-	}
-	return names
 }
