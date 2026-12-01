@@ -1,0 +1,64 @@
+protocol 9
+
+attach vterm.AttachRequest
+attach vterm.AttachResult
+attach vterm.size
+call Capture(string) *string
+call CaptureHistory(vterm.HistoryArgs) *string
+call Created(string) *time.Time
+call Exists(string) *bool
+call Kill(string) *struct {}
+call List(struct {}) *[]string
+call Resize(vterm.ResizeArgs) *struct {}
+call Send(vterm.SendArgs) *bool
+call SendKeys(vterm.KeysArgs) *struct {}
+call SetAutoYes(vterm.AutoYesArgs) *struct {}
+call Start(vterm.StartArgs) *struct {}
+call Statuses(struct {}) *map[string]session.TerminalStatus
+call Version(struct {}) *vterm.VersionReply
+call Wheel(vterm.WheelArgs) *bool
+type session.Peer field Terminal string
+type session.Peer field Title string
+type session.TerminalStatus field Kind string
+type session.TerminalStatus field Message string
+type session.TerminalStatus field Reported bool
+type session.TerminalStatus field State session.State (string)
+type session.Typing field AutoYes bool
+type session.Typing field Prompt string
+type vterm.AttachRequest field Dark bool
+type vterm.AttachRequest field Detach []string
+type vterm.AttachRequest field Env []string
+type vterm.AttachRequest field Height int
+type vterm.AttachRequest field Name string
+type vterm.AttachRequest field Peers []session.Peer
+type vterm.AttachRequest field ShowBar bool
+type vterm.AttachRequest field Title string
+type vterm.AttachRequest field ToggleBar []string
+type vterm.AttachRequest field Width int
+type vterm.AttachResult field Err string
+type vterm.AutoYesArgs field Name string
+type vterm.AutoYesArgs field On bool
+type vterm.HistoryArgs field Lines int
+type vterm.HistoryArgs field Name string
+type vterm.KeysArgs field Keys []string
+type vterm.KeysArgs field Name string
+type vterm.ResizeArgs field Height int
+type vterm.ResizeArgs field Name string
+type vterm.ResizeArgs field Width int
+type vterm.SendArgs field Name string
+type vterm.SendArgs field Text string
+type vterm.StartArgs field Dir string
+type vterm.StartArgs field Env []string
+type vterm.StartArgs field Height int
+type vterm.StartArgs field Name string
+type vterm.StartArgs field Program string
+type vterm.StartArgs field Typing session.Typing
+type vterm.StartArgs field Width int
+type vterm.VersionReply field PID int
+type vterm.VersionReply field Protocol int
+type vterm.WheelArgs field N int
+type vterm.WheelArgs field Name string
+type vterm.WheelArgs field X int
+type vterm.WheelArgs field Y int
+type vterm.size field Height int
+type vterm.size field Width int

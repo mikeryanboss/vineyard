@@ -19,9 +19,17 @@ import (
 )
 
 // protocol is the version of the calls between Vineyards and the server.
-// Change it with any change to the calls, their arguments, or attaching.
-// Each protocol's server listens on a socket of its own (vineyardSocketName
-// in vineyards.go), so that servers of several protocols run side by side.
+// A server outlives the Vineyard that started it, and Vineyards of later
+// builds use it while it speaks their protocol, so within a protocol the
+// calls, their arguments and replies, and an attachment's messages only grow
+// (TestCallsOnlyGrow): gob passes over a field one side lacks, and a Vineyard
+// copes with a server that lacks a newer call, which fails with "can't find
+// method". A server that lacks a newer field ignores it, so make a change
+// that must not be ignored a call of its own.
+// Raise protocol only to remove or change what is on the wire. Each
+// protocol's server listens on a socket of its own (vineyardSocketName in
+// vineyards.go), so that servers of several protocols run side by side, and
+// agents stay on the old one until they end.
 // Never change Version or Exists: Client.Info and Client.Holds ask servers of
 // every protocol through them.
 const protocol = 9

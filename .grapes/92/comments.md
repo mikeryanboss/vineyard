@@ -23,3 +23,6 @@
 
 ### 2026-12-01T14:21
 [PROGRESS] Stage 3 is #97: `internal/agent` holds what Vineyard knows about each agent program. Left: stages 4 and 5, both research issues to file.
+
+### 2026-12-01T14:40
+[PROGRESS] Stage 4's first half is #98: within a protocol the wire only grows, guarded by `TestCallsOnlyGrow`. Filed the research issues: #99 (hand a server's terminals to its successor) and #100 (keep the TUI on screen while attached). One change from the plan: `Version` does not list features yet, since no Vineyard needs it; see #98.
