@@ -1,0 +1,7 @@
+title = "Split the TUI's root model into files by concern"
+status = 'done'
+priority = 'medium'
+labels = ['refactor']
+parent = 92
+created = 2026-12-01T15:21:00Z
+updated = 2026-12-01T15:23:00Z

@@ -41,34 +41,34 @@ main.go
 | Debugging a failure, logs, driving the TUI | Debugging in `development.md` | `runDebug` in `main.go`, `scripts/drive` |
 | Session lifecycle (create, pause, resume, kill, push) | `internal/session/manager.go` | `internal/git/git.go` |
 | Session fields, persistence, locking | `internal/session/session.go`, `store.go` | `leader.go`, `lock_unix.go` |
-| Several Vineyards on one repository | Several Vineyards in `architecture.md` | `adopt` in `internal/tui/app.go` |
-| Agent status: reports and the screen guess | `internal/vterm/status.go` | `applyStatus` in `internal/tui/app.go`; Status Detection in `architecture.md` |
+| Several Vineyards on one repository | Several Vineyards in `architecture.md` | `adopt` in `internal/tui/saved.go` |
+| Agent status: reports and the screen guess | `internal/vterm/status.go` | `applyStatus` in `internal/tui/status.go`; Status Detection in `architecture.md` |
 | Typing into agents: first prompts, auto-yes, prompts on the screen | `internal/vterm/typing.go` | `internal/agent/`; Typing Into Agents in `architecture.md` |
 | What Vineyard knows about an agent program: launch, resume, prompts, transcripts | `internal/agent/` (a file per agent) | `For` in `internal/agent/agent.go` |
 | A server updating to a newer executable, keeping its agents | `internal/vterm/handover.go` | `Client.newer` in `internal/vterm/client.go`; Handing over in `architecture.md` |
 | The server a session runs on | `terminal` in `internal/session/manager.go` and `internal/tui/backend.go` | `vineyards.go`; Protocols side by side in `architecture.md` |
 | Vineyard's server | `internal/vterm/daemon.go`, `client.go` | `vterm.go`, `attach.go`; Vineyard's Server in `architecture.md` |
-| Attaching: the terminal drawn by the TUI, its status line, input | `internal/tui/attached/`, `updateAttached` in `internal/tui/app.go` | `internal/vterm/input.go`; Attached in the TUI in `architecture.md` |
-| Attaching through the server, for servers without frames | `internal/vterm/attach.go`, `bar.go` | `attachment` in `internal/tui/app.go` |
+| Attaching: the terminal drawn by the TUI, its status line, input | `internal/tui/attached/`, `updateAttached` in `internal/tui/attach.go` | `internal/vterm/input.go`; Attached in the TUI in `architecture.md` |
+| Attaching through the server, for servers without frames | `internal/vterm/attach.go`, `bar.go` | `attachment` in `internal/tui/attach.go` |
 | Servers of several protocols, after an update | `vineyards.go` | Protocols side by side in `architecture.md` |
 | Diff collection | `internal/git/diff.go` | |
 | Diff parsing, changed-word ranges | `internal/diff/diff.go` | |
 | Diff rendering | `internal/tui/diffview/` | `spans.go` for highlighting and wrapping |
-| Root model, keys, polling, layout | `internal/tui/app.go` | `internal/tui/backend.go` |
-| Mouse | `handleMouse`, `dragResize` in `internal/tui/app.go` | TUI Message Flow in `architecture.md` |
+| Root model, keys, polling, layout | `internal/tui/app.go` (`Model`, `Update`), `keys.go`, `status.go`, `view.go` | `internal/tui/backend.go` |
+| Mouse | `handleMouse`, `dragResize` in `internal/tui/mouse.go` | TUI Message Flow in `architecture.md` |
 | Session list | `internal/tui/list/` | |
-| Moving a session in the list | `moveKey`, `dragSession` in `internal/tui/app.go`; `DragDelta` in `internal/tui/list/list.go` | `Store.Arrange` in `internal/session/store.go` |
+| Moving a session in the list | `moveKey` in `internal/tui/keys.go`, `dragSession` in `mouse.go`; `DragDelta` in `internal/tui/list/list.go` | `Store.Arrange` in `internal/session/store.go` |
 | Live preview and scrollback | `internal/tui/preview/` | |
 | Dialogs | `internal/tui/dialog/` | |
 | Config screen | `internal/tui/settings/` | `SaveConfigMsg` in `internal/tui/app.go` |
 | Theme, key bindings, shared messages | `internal/tui/common/` | `internal/config/keys.go`, Key Bindings in `architecture.md` |
-| Issues screen, sessions linked to issues | `internal/tui/app.go` | Grapes in `architecture.md` |
-| Issue tab | `refreshIssue` in `internal/tui/app.go` | `internal/tui/textview/` |
-| Prompt of a session started from an issue | `internal/prompt/`, `promptData` in `internal/tui/app.go` | templates in `internal/config/templates.go`, `ForIssue` in `internal/tui/dialog/` |
-| Terminal tab | `shellCmd` in `internal/tui/app.go` | Terminal Tab in `architecture.md` |
-| Recap tab | `refreshRecap` in `internal/tui/app.go`, `internal/tui/recapview/` | `internal/recap/`, Recaps in `architecture.md` |
-| Subagent rows, their status, opening a subagent | `internal/subagent/` (`transcript.go` reads the transcripts, `subagent.go` the screen) | `openSubagent` in `internal/tui/app.go`, Subagents in `architecture.md` |
-| A selected subagent's tabs | `refreshShown`, `refreshTranscript`, `shownIssues`, `renderAgentRecap` in `internal/tui/app.go` | `TreeDiff` in `internal/tui/backend.go`, Subagents in `architecture.md` |
+| Issues screen, sessions linked to issues | `internal/tui/issues.go` | Grapes in `architecture.md` |
+| Issue tab | `refreshIssue` in `internal/tui/issues.go` | `internal/tui/textview/` |
+| Prompt of a session started from an issue | `internal/prompt/`, `promptData` in `internal/tui/issues.go` | templates in `internal/config/templates.go`, `ForIssue` in `internal/tui/dialog/` |
+| Terminal tab | `shellCmd` in `internal/tui/screens.go` | Terminal Tab in `architecture.md` |
+| Recap tab | `refreshRecap` in `internal/tui/recap.go`, `internal/tui/recapview/` | `internal/recap/`, Recaps in `architecture.md` |
+| Subagent rows, their status, opening a subagent | `internal/subagent/` (`transcript.go` reads the transcripts, `subagent.go` the screen) | `openSubagent` in `internal/tui/subagents.go`, Subagents in `architecture.md` |
+| A selected subagent's tabs | `refreshShown` in `internal/tui/screens.go`, `refreshTranscript` and `renderAgentRecap` in `subagents.go`, `shownIssues` in `issues.go` | `TreeDiff` in `internal/tui/backend.go`, Subagents in `architecture.md` |
 | Releases | `.github/workflows/auto-tag.yml`, automatic on merge | Releases in `development.md` |
 | Dev container (Docker / Podman) | `.devcontainer/devcontainer.json`, `.devcontainer/Dockerfile` | Dev Container in `development.md` |
 | Re-record the README demo | `doc/vhs/demo.tape` | README Demo in `development.md` |
@@ -90,7 +90,9 @@ internal/diff/             unified diff parser
 internal/recap/            Claude Code and Antigravity CLI transcripts: titles, prompts, responses, and recaps
 internal/subagent/         Claude Code's subagents: read from its transcripts and screen, opened by its keys
 internal/prompt/           rendering an issue session's prompt from a template
-internal/tui/app.go        root Bubble Tea model
+internal/tui/app.go        root Bubble Tea model: its state, messages, and Update
+internal/tui/*.go          the root model's work by concern: status.go, keys.go, mouse.go,
+                           view.go, attach.go, issues.go, lifecycle.go, ...
 internal/tui/backend.go    the root model's seam to the server, git, and storage
 internal/tui/list/         session list view
 internal/tui/preview/      terminal mirror view

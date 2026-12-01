@@ -232,15 +232,15 @@ goreleaser release --snapshot --clean --skip=publish   # writes dist/; delete it
 
 | Change | Production files | Tests |
 | --- | --- | --- |
-| New key or action | `config/keys.go` (`DefaultKeys`), `tui/common/keys.go` (`NewKeyMap`), `tui/app.go` (`handleKey`), README's key tables | `app_test.go`, `keys_test.go` |
-| New session operation | `session/manager.go`, `tui/backend.go`, `tui/app.go` | `session_test.go`, `app_test.go` |
+| New key or action | `config/keys.go` (`DefaultKeys`), `tui/common/keys.go` (`NewKeyMap`), `tui/keys.go` (`handleKey`), README's key tables | `app_test.go`, `keys_test.go` |
+| New session operation | `session/manager.go`, `tui/backend.go`, `tui/lifecycle.go` | `session_test.go`, `app_test.go` |
 | Support another agent, or its prompts | `agent/`: a file per agent, `For` in `agent.go` | `agent_test.go` |
 | Diff appearance | `tui/diffview/`, colours in `tui/common/theme.go` | diffview golden tests |
 | List appearance | `tui/list/list.go` | list golden tests |
 | Config field | `config/config.go`, `tui/settings/settings.go`, README | `config_test.go`, `settings_test.go` |
 | Persisted session field | `session/session.go` | `TestStore_RoundTrip`; keep old files loadable |
-| Recap tab or transcript format | `recap/`, `tui/recapview/`, `tui/app.go` (`recapCmd`, `refreshRecap`) | `recap_test.go`, `recapview_test.go`, `app_test.go` |
-| Issues screen, issue tab, or session–issue links | `tui/app.go` (`issuesOf`, `showSessions`, `showIssues`, `refreshIssue`) | `app_grapes_test.go` |
+| Recap tab or transcript format | `recap/`, `tui/recapview/`, `tui/recap.go` (`recapCmd`, `refreshRecap`) | `recap_test.go`, `recapview_test.go`, `app_test.go` |
+| Issues screen, issue tab, or session–issue links | `tui/issues.go` (`issuesOf`, `showSessions`, `showIssues`, `refreshIssue`) | `app_grapes_test.go` |
 | Issue session prompts, example templates | `prompt/prompt.go`, `config/templates/`, `tui/dialog/dialog.go` (`ForIssue`) | `prompt_test.go`, `dialog_test.go`, `app_grapes_test.go` |
 | What a failure leaves for diagnosis | `vterm/daemon.go` (server log), `tui/app.go` (`setError`, `logPanic`), `runDebug` in `main.go` | `TestInfoAndLogDescribeTheServer`, `TestApp_LogsErrorsAndPanics`, `TestRun_DebugPrintsPaths` |
 | Server calls (`vterm.Service`) | `vterm/daemon.go`, `vterm/client.go`; raise `protocol` | `client_test.go`, `TestVineyards`, `TestOlderServer` |
