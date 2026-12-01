@@ -100,6 +100,7 @@ internal/tui/testutil/     golden-file helpers and fixtures
 .grapes/                   this repository's own issues
 doc/                       README demo GIF and its VHS tape
 scripts/drive              drives a development build in tmux, for debugging and screenshots
+scripts/shot               renders a captured screen to a PNG for a pull request
 .devcontainer/             hardened dev container for Docker and rootless Podman
 .github/workflows/         tag each program change, release with GoReleaser
 ```

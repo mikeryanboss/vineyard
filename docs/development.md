@@ -145,35 +145,29 @@ go build -o .grapes/<id>/tmp/vineyard .
 scripts/drive start .grapes/<id>/tmp/vineyard <demo-repo> -p bash
 scripts/drive keys n              # drive the app like a user
 scripts/drive screen 1 -e > .grapes/<id>/tmp/shot.ansi
-.grapes/<id>/tmp/bin/freeze .grapes/<id>/tmp/shot.ansi --language ansi \
-  --theme github --background "#ffffff" \
-  --window=false --border.radius 0 -o .grapes/<id>/tmp/shot.png </dev/null
+FREEZE=.grapes/<id>/tmp/bin/freeze scripts/shot .grapes/<id>/tmp/shot.ansi .grapes/<id>/tmp/shot.png
 ```
 
-`freeze` reads its standard input when it is not a terminal, as under an
-agent's shell, and then waits forever; hence `</dev/null`.
+Render with `scripts/shot`, not `freeze` directly. Called without a monospace
+font file, `freeze` falls back to a proportional font, and borders and columns
+no longer line up; the script passes DejaVu Sans Mono, which the devcontainer
+installs. It also handles the other things `freeze` gets wrong here:
 
-Vineyard is light until the terminal reports a dark background, and tmux does
-not, so the capture is light text on `freeze`'s dark default canvas unless you
-pass the white `--background`.
+- `freeze` ignores resets to the default colours (`\e[0m`, `\e[39m`, `\e[49m`):
+  default-colour text comes out faint and a selected row's background runs
+  across the pane. The script replaces the resets with Vineyard's light colours.
+- Vineyard is light until the terminal reports a dark background, and tmux does
+  not, so the script sets a white background.
+- Line height 1 keeps vertical borders unbroken.
+- `freeze` reads its standard input when it is not a terminal, as under an
+  agent's shell, and then waits forever; the script gives it `/dev/null`.
 
-`freeze` ignores resets to the default colours (`\e[0m`, `\e[39m`, `\e[49m`):
-default-colour text comes out faint and a selected row's background runs across
-the pane. Replace the resets with explicit colours before rendering:
-
-```sh
-sed -e 's/\x1b\[0m/\x1b[0m\x1b[38;5;235m\x1b[48;5;231m/g' -e 's/\x1b\[39m/\x1b[38;5;235m/g' \
-  -e 's/\x1b\[49m/\x1b[48;5;231m/g' -e 's/^/\x1b[38;5;235m\x1b[48;5;231m/' shot.ansi > shot.fixed.ansi
-```
-
-If the PNG's borders do not line up, `freeze` fell back to a proportional
-font; pass a monospace one by family and file, such as
-`--font.family "Adwaita Mono" --font.file /usr/share/fonts/adwaita-mono-fonts/AdwaitaMono-Regular.ttf`.
-The file alone was not enough in one run.
 tmux keeps the tabs Bubble Tea moves the cursor with, so expand those with
 their column, skipping escape sequences, before rendering.
 
-Look at each PNG before publishing it. The [pr skill](../.agents/skills/pr/SKILL.md)
+If you crop the capture, keep whole elements: cutting lines off can cut a
+dialog in half or drop the key hints. Look at each PNG before publishing it, at full size: a
+border that breaks or drifts means the font fell back. The [pr skill](../.agents/skills/pr/SKILL.md)
 publishes the images and embeds them in the PR.
 
 ## README Demo
