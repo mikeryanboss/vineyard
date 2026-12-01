@@ -1,8 +1,8 @@
 title = "Research: hand a server's terminals to its successor"
-status = 'todo'
+status = 'done'
 priority = 'medium'
 labels = ['architecture', 'research']
 parent = 92
 blocked_by = [98]
 created = 2026-12-01T13:35:00Z
-updated = 2026-12-01T13:37:00Z
+updated = 2026-12-01T13:43:00Z
