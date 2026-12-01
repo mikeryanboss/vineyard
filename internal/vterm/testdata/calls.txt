@@ -7,6 +7,7 @@ call Capture(string) *string
 call CaptureHistory(vterm.HistoryArgs) *string
 call Created(string) *time.Time
 call Exists(string) *bool
+call HandOver(vterm.HandOverArgs) *struct {}
 call Kill(string) *struct {}
 call List(struct {}) *[]string
 call Resize(vterm.ResizeArgs) *struct {}
@@ -38,6 +39,7 @@ type vterm.AttachRequest field Width int
 type vterm.AttachResult field Err string
 type vterm.AutoYesArgs field Name string
 type vterm.AutoYesArgs field On bool
+type vterm.HandOverArgs field Command []string
 type vterm.HistoryArgs field Lines int
 type vterm.HistoryArgs field Name string
 type vterm.KeysArgs field Keys []string
@@ -54,6 +56,7 @@ type vterm.StartArgs field Name string
 type vterm.StartArgs field Program string
 type vterm.StartArgs field Typing session.Typing
 type vterm.StartArgs field Width int
+type vterm.VersionReply field Built time.Time
 type vterm.VersionReply field PID int
 type vterm.VersionReply field Protocol int
 type vterm.WheelArgs field N int

@@ -88,19 +88,43 @@ func Serve(socket string) error {
 	log.SetPrefix(fmt.Sprintf("[%d] ", os.Getpid()))
 	d := &daemon{socket: socket, terminals: New(), stopped: make(chan struct{})}
 	d.terminals.exited = d.exited
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(exe)
+	if err != nil {
+		return err
+	}
+	d.built = info.ModTime()
 	// Servers starting at once probe this one, and the client that started
 	// it may connect after them, so it is not idle before a terminal starts
 	// or a grace period passes.
 	time.AfterFunc(idleGrace, d.arm)
-	listener, err := d.listen()
-	if err != nil {
-		return err
+	var listener *net.UnixListener
+	if state := os.Getenv(adoptEnv); state != "" {
+		os.Unsetenv(adoptEnv)
+		if listener, err = d.adopt(state); err != nil {
+			// The terminals are adopted; exiting would hang them up.
+			log.Printf("listening anew: the handed-over socket: %v", err)
+			if listener, err = d.listen(); err != nil || listener == nil {
+				return fmt.Errorf("listening anew on %s after a handover: %v", socket, err)
+			}
+		}
+		log.Printf("server took over on %s, protocol %d, built %s", socket, protocol, d.built.Format(time.RFC3339))
+		// The predecessor's clients are known; none needs a grace period.
+		d.armed = true
+	} else {
+		listener, err = d.listen()
+		if err != nil {
+			return err
+		}
+		if listener == nil {
+			log.Printf("another server listens on %s; exiting", socket)
+			return nil
+		}
+		log.Printf("server started on %s, protocol %d, built %s", socket, protocol, d.built.Format(time.RFC3339))
 	}
-	if listener == nil {
-		log.Printf("another server listens on %s; exiting", socket)
-		return nil
-	}
-	log.Printf("server started on %s, protocol %d", socket, protocol)
 	d.listener = listener
 	if d.listening, err = os.Stat(socket); err != nil {
 		return err
@@ -148,6 +172,11 @@ type daemon struct {
 	listener  *net.UnixListener
 	// listening is the socket file this server listens on.
 	listening fs.FileInfo
+	// built is when the server's executable was written, which tells a
+	// newer one (handOver).
+	built time.Time
+	// attachments counts the attachments running.
+	attachments sync.WaitGroup
 
 	// mu guards conns, armed, and closed.
 	mu    sync.Mutex
@@ -338,6 +367,8 @@ func (d *daemon) attach(conn *net.UnixConn, in, out *os.File) error {
 	if err := dec.Decode(&req); err != nil {
 		return err
 	}
+	d.attachments.Add(1)
+	defer d.attachments.Done()
 	t, err := d.terminals.terminal(req.Name)
 	if err == nil {
 		resized := make(chan size, 1)
@@ -370,8 +401,15 @@ func (d *daemon) attach(conn *net.UnixConn, in, out *os.File) error {
 // of Server named alike.
 type Service struct{ d *daemon }
 
-// VersionReply identifies a server.
-type VersionReply struct{ Protocol, PID int }
+// VersionReply identifies a server. Built is when its executable was
+// written: a Vineyard whose executable is newer has it hand over.
+type VersionReply struct {
+	Protocol, PID int
+	Built         time.Time
+}
+
+// HandOverArgs names the server command a server hands over to.
+type HandOverArgs struct{ Command []string }
 
 type StartArgs struct {
 	Name, Dir, Program string
@@ -408,8 +446,14 @@ type WheelArgs struct {
 }
 
 func (s *Service) Version(_ struct{}, reply *VersionReply) error {
-	*reply = VersionReply{Protocol: protocol, PID: os.Getpid()}
+	*reply = VersionReply{Protocol: protocol, PID: os.Getpid(), Built: s.d.built}
 	return nil
+}
+
+// HandOver replaces the server with a newer executable, which keeps its
+// terminals. The call never returns when it succeeds: the connection closes.
+func (s *Service) HandOver(args HandOverArgs, _ *struct{}) error {
+	return s.d.handOver(args.Command)
 }
 
 func (s *Service) Start(args StartArgs, _ *struct{}) error {

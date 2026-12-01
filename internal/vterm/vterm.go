@@ -6,6 +6,7 @@
 package vterm
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -57,6 +58,9 @@ type Server struct {
 	terminals map[string]*terminal
 	// exited, when set, is called after each terminal's program exits.
 	exited func(Exit)
+	// handingOver is closed when the server starts handing its terminals to
+	// a successor, which ends every attachment.
+	handingOver chan struct{}
 }
 
 // Exit describes a terminal whose program exited.
@@ -71,13 +75,15 @@ type Exit struct {
 
 // New returns a server without terminals.
 func New() *Server {
-	return &Server{terminals: map[string]*terminal{}}
+	return &Server{terminals: map[string]*terminal{}, handingOver: make(chan struct{})}
 }
 
 // terminal is one program on a pseudo-terminal, mirrored by an emulator.
 type terminal struct {
 	pty     *os.File
 	process *os.Process
+	// command is what the process runs: the shell and its arguments.
+	command string
 	created time.Time
 	// exited is closed once the program has exited.
 	exited chan struct{}
@@ -93,6 +99,11 @@ type terminal struct {
 	modes map[ansi.Mode]bool
 	// watchers each receive a value when the screen may have changed.
 	watchers map[chan struct{}]bool
+	// output is the program's last output, at least outputLimit bytes of it
+	// when it wrote that much, from which a successor rebuilds the screen
+	// (handOver). kept counts its bytes.
+	output []written
+	kept   int
 	// rendered caches t.emu.Render() and its FNV-64a hash until Write or Resize.
 	rendered   string
 	renderHash uint64
@@ -152,12 +163,22 @@ func (s *Server) Start(name, dir, program string, env []string, width, height in
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	t := newTerminal(f, cmd.Process, strings.Join(cmd.Args, " "), program, time.Now(), width, height)
+	s.terminals[name] = t
+	go t.forward(nil)
+	s.run(name, t, cmd.Wait)
+	return nil
+}
+
+// newTerminal returns a terminal mirroring the program process runs on the
+// pseudo-terminal f, as command, started from the launch command program.
+func newTerminal(f *os.File, process *os.Process, command, program string, created time.Time, width, height int) *terminal {
 	t := &terminal{
 		pty:      f,
-		process:  cmd.Process,
-		created:  now,
-		wrote:    now,
+		process:  process,
+		command:  command,
+		created:  created,
+		wrote:    time.Now(),
 		exited:   make(chan struct{}),
 		emu:      vt.NewEmulator(width, height),
 		modes:    map[ansi.Mode]bool{},
@@ -171,16 +192,20 @@ func (s *Server) Start(name, dir, program string, env []string, width, height in
 		DisableMode: func(m ansi.Mode) { delete(t.modes, m) },
 	})
 	t.emu.RegisterOscHandler(statusCommand, t.programStatus)
-	s.terminals[name] = t
-	go t.forward()
+	return t
+}
+
+// run mirrors t's program and types into it until it exits, which wait
+// waits for, and then removes t from s.
+func (s *Server) run(name string, t *terminal, wait func() error) {
 	go t.typeIn()
 	go func() {
 		t.mirror()
-		waitErr := cmd.Wait()
+		waitErr := wait()
 		t.mu.Lock()
-		exit := Exit{Name: name, Program: strings.Join(cmd.Args, " "), Err: waitErr, Lifetime: time.Since(t.created), Screen: t.emu.String()}
+		exit := Exit{Name: name, Program: t.command, Err: waitErr, Lifetime: time.Since(t.created), Screen: t.emu.String()}
 		t.mu.Unlock()
-		f.Close()
+		t.pty.Close()
 		// Ends forward. Emulator.Close would race with its blocked Read.
 		t.emu.InputPipe().(io.Closer).Close()
 		s.mu.Lock()
@@ -193,7 +218,6 @@ func (s *Server) Start(name, dir, program string, env []string, width, height in
 			s.exited(exit)
 		}
 	}()
-	return nil
 }
 
 // mirror feeds the program's output to the emulator until the program exits.
@@ -204,6 +228,7 @@ func (t *terminal) mirror() {
 		if n > 0 {
 			t.mu.Lock()
 			t.emu.Write(buf[:n])
+			t.keep(buf[:n])
 			t.renderedOK = false
 			t.wrote = time.Now()
 			for w := range t.watchers {
@@ -235,9 +260,69 @@ func (t *terminal) watch() (<-chan struct{}, func()) {
 }
 
 // forward copies what the emulator sends, its replies and the input given
-// to it, to the program.
-func (t *terminal) forward() {
+// to it, to the program. Given a marker, it first drops what comes before
+// the marker: the answers to output a successor replays (adopt).
+func (t *terminal) forward(marker []byte) {
+	if marker != nil {
+		var dropped []byte
+		buf := make([]byte, 4096)
+		for {
+			n, err := t.emu.Read(buf)
+			dropped = append(dropped, buf[:n]...)
+			if i := bytes.Index(dropped, marker); i >= 0 {
+				t.pty.Write(dropped[i+len(marker):])
+				break
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
 	io.Copy(t.pty, t.emu)
+}
+
+// outputLimit is how much of a program's last output a terminal keeps.
+const outputLimit = 1 << 20
+
+// written is output a program wrote while its terminal had one size. Output
+// replayed at another size lands elsewhere: Claude Code prints its
+// conversation once and never redraws it.
+type written struct {
+	Width, Height int
+	Bytes         []byte
+}
+
+// keep adds b, which the program just wrote, to t's output, and drops the
+// oldest beyond twice outputLimit. Callers must hold t.mu.
+func (t *terminal) keep(b []byte) {
+	w, h := t.emu.Width(), t.emu.Height()
+	if n := len(t.output); n == 0 || t.output[n-1].Width != w || t.output[n-1].Height != h {
+		t.output = append(t.output, written{Width: w, Height: h})
+	}
+	last := &t.output[len(t.output)-1]
+	last.Bytes = append(last.Bytes, b...)
+	t.kept += len(b)
+	if t.kept > 2*outputLimit {
+		t.output = t.lastOutput()
+		t.kept = 0
+		for _, o := range t.output {
+			t.kept += len(o.Bytes)
+		}
+	}
+}
+
+// lastOutput returns a copy of the last outputLimit bytes of t's output.
+// Callers must hold t.mu.
+func (t *terminal) lastOutput() []written {
+	var out []written
+	left := outputLimit
+	for i := len(t.output) - 1; i >= 0 && left > 0; i-- {
+		o := t.output[i]
+		b := o.Bytes[max(0, len(o.Bytes)-left):]
+		left -= len(b)
+		out = append([]written{{Width: o.Width, Height: o.Height, Bytes: slices.Clone(b)}}, out...)
+	}
+	return out
 }
 
 func (s *Server) terminal(name string) (*terminal, error) {

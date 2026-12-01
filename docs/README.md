@@ -45,6 +45,7 @@ main.go
 | Agent status: reports and the screen guess | `internal/vterm/status.go` | `applyStatus` in `internal/tui/app.go`; Status Detection in `architecture.md` |
 | Typing into agents: first prompts, auto-yes, prompts on the screen | `internal/vterm/typing.go` | `internal/agent/`; Typing Into Agents in `architecture.md` |
 | What Vineyard knows about an agent program: launch, resume, prompts, transcripts | `internal/agent/` (a file per agent) | `For` in `internal/agent/agent.go` |
+| A server updating to a newer executable, keeping its agents | `internal/vterm/handover.go` | `Client.newer` in `internal/vterm/client.go`; Handing over in `architecture.md` |
 | The server a session runs on | `terminal` in `internal/session/manager.go` and `internal/tui/backend.go` | `vineyards.go`; Protocols side by side in `architecture.md` |
 | Vineyard's server | `internal/vterm/daemon.go`, `client.go` | `vterm.go`, `attach.go`; Vineyard's Server in `architecture.md` |
 | Status bar of an attached terminal | `internal/vterm/bar.go`, `attach.go` | `attachment` in `internal/tui/app.go` |

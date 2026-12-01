@@ -1,7 +1,7 @@
 title = 'Hand the server and its terminals to the new executable on update'
-status = 'todo'
+status = 'done'
 priority = 'medium'
 labels = ['architecture']
 parent = 92
 created = 2026-12-01T13:42:00Z
-updated = 2026-12-01T13:43:00Z
+updated = 2026-12-01T14:06:00Z

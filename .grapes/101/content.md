@@ -48,15 +48,15 @@ Proposed:
   `Session.Protocol` can go. Not part of this issue.
 
 ## Acceptance Criteria
-- [ ] A Vineyard of another build makes the server hand over; the server keeps
+- [x] A Vineyard of another build makes the server hand over; the server keeps
   its process ID and every agent keeps running with its screen, scrollback
   up to 1 MB, status, auto-yes, and queued texts.
-- [ ] No answer of the emulator to replayed output reaches a program.
-- [ ] Attached users are detached with a message saying why, and can attach
+- [x] No answer of the emulator to replayed output reaches a program.
+- [x] Attached users are detached with a message saying why, and can attach
   again at once.
-- [ ] A program that exits after the handover ends its terminal.
-- [ ] Tests cover adoption of a terminal in-process and the answers dropped
-  during replay; `TestCallsOnlyGrow` records `HandOver` and `Build`.
+- [x] A program that exits after the handover ends its terminal.
+- [x] Tests cover adoption of a terminal in-process and the answers dropped
+  during replay; `TestCallsOnlyGrow` records `HandOver` and `Built` (see the `[DECISION]` comments).
 
 ## Verify
 Run from the worktree root:
