@@ -380,7 +380,7 @@ terminal window. Three rules keep them consistent:
   so a session added elsewhere meanwhile goes last and one removed stays gone.
   Startup's `Restore` runs under the same lock (`Store.Update`).
 - **Each process reloads.** Every status tick reads `sessions.json` and adopts
-  it (`adopt` in `internal/tui/app.go`): sessions saved elsewhere appear,
+  it (`adopt` in `internal/tui/saved.go`): sessions saved elsewhere appear,
   sessions removed elsewhere go, saved fields such as auto-yes and the title take effect. A
   session this process is starting or operating on keeps its local state. While
   a session is active both locally and as saved, the local running, ready, or
@@ -630,7 +630,7 @@ attached status bar.
 The TUI shows `working` as running, `idle` and `done` as ready, and `blocked`
 and `error` as blocked, with the agent's message in place of the branch in
 the list (`TerminalStatus.Status` in `internal/session/session.go`,
-`applyStatus` in `internal/tui/app.go`).
+`applyStatus` in `internal/tui/status.go`).
 
 Vineyard's servers before protocol 8 keep no statuses: their `Statuses` fails with `session.ErrNoStatuses`. For their
 sessions the TUI judges the screens it captures every second itself: a
