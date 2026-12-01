@@ -33,9 +33,10 @@ type Backend interface {
 	Capture(s session.Session) (string, error)
 	CaptureHistory(s session.Session, lines int) (string, error)
 	Resize(s session.Session, width, height int) error
-	SendEnter(s session.Session) error
-	Paste(s session.Session, text string) error
 	Wheel(s session.Session, x, y, n int) (bool, error)
+	// SetAutoYes sets whether the server of s answers its agent's permission
+	// prompts.
+	SetAutoYes(s session.Session, on bool) error
 	// Statuses asks the servers of sessions what each one's agent is doing,
 	// and returns the answers by session ID. It leaves out a session whose
 	// server keeps no statuses, and one whose terminal is gone.
@@ -91,7 +92,8 @@ type Backend interface {
 	// to <worktreeDir>/<id>.
 	Load(worktreeDir string) ([]session.Session, error)
 	// Lead reports whether this process leads the repository's Vineyards,
-	// claiming the role if it is free. Only the leader types into agents.
+	// claiming the role if it is free. Only the leader saves the
+	// conversation each agent is in.
 	Lead() (bool, error)
 	SaveConfig(cfg config.Config) error
 	// Templates reads the prompt templates, together with inline, those in
@@ -109,10 +111,14 @@ type Terminal interface {
 	Capture(name string) (string, error)
 	CaptureHistory(name string, lines int) (string, error)
 	Resize(name string, width, height int) error
-	SendEnter(name string) error
 	// SendKeys presses keys named as tmux names them, such as Down.
 	SendKeys(name string, keys ...string) error
-	Paste(name, text string) error
+	// Send has the server type text once the named terminal's program is
+	// ready for input, and reports whether it did so within a moment.
+	Send(name, text string) (bool, error)
+	// SetAutoYes sets whether the server answers the named terminal's
+	// permission prompts.
+	SetAutoYes(name string, on bool) error
 	// Wheel turns the mouse wheel n notches at 0-based cell (x, y)—up when
 	// n > 0, down when n < 0—if the named terminal is on the alternate screen
 	// with mouse tracking enabled, and reports whether it took the wheel.
@@ -180,10 +186,8 @@ func (b LiveBackend) Resize(s session.Session, width, height int) error {
 	return b.terminal(s).Resize(s.TmuxName, width, height)
 }
 
-func (b LiveBackend) SendEnter(s session.Session) error { return b.terminal(s).SendEnter(s.TmuxName) }
-
-func (b LiveBackend) Paste(s session.Session, text string) error {
-	return b.terminal(s).Paste(s.TmuxName, text)
+func (b LiveBackend) SetAutoYes(s session.Session, on bool) error {
+	return b.terminal(s).SetAutoYes(s.TmuxName, on)
 }
 
 func (b LiveBackend) Wheel(s session.Session, x, y, n int) (bool, error) {

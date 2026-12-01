@@ -105,15 +105,12 @@ func (s Store) Replace(session Session) error {
 	return err
 }
 
-// Remove deletes a saved session and any queued peer messages for it.
+// Remove deletes a saved session.
 func (s Store) Remove(id string) error {
 	_, err := s.Update(func(saved []Session) ([]Session, error) {
 		return slices.DeleteFunc(saved, func(o Session) bool { return o.ID == id }), nil
 	})
-	if err != nil {
-		return err
-	}
-	return NewInbox(filepath.Dir(s.path)).Discard(id)
+	return err
 }
 
 // Arrange saves the sessions in the order of ids. It changes no session:

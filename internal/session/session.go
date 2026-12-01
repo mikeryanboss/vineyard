@@ -77,9 +77,24 @@ func (t TerminalStatus) Status() Status {
 	return StatusReady
 }
 
+// KindPermission is the Kind of a program blocked until it is allowed to act.
+const KindPermission = "permission"
+
 // ErrNoStatuses is the error of a server that keeps no statuses of its
 // terminals: Vineyard's servers before protocol 8.
 var ErrNoStatuses = errors.New("this server keeps no terminal statuses")
+
+// ErrNoTyping is the error of a server that types nothing into its terminals
+// on its own: Vineyard's servers before protocol 9.
+var ErrNoTyping = errors.New("this agent runs on an older Vineyard server, which takes no messages and answers no prompts; restart the session to move it")
+
+// Typing is what the server types into a new terminal's program on its own.
+type Typing struct {
+	// Prompt is typed once the program is first ready for input.
+	Prompt string
+	// AutoYes answers the program's permission prompts.
+	AutoYes bool
+}
 
 // Session is one agent working in its own worktree, or a program, such as a
 // shell, running in the main checkout.
@@ -114,8 +129,10 @@ type Session struct {
 	Status Status `json:"status"`
 	// AutoYes accepts the agent's permission prompts automatically.
 	AutoYes bool `json:"auto_yes"`
-	// PendingPrompt is typed into the agent once it is first ready for input.
-	PendingPrompt string `json:"pending_prompt,omitempty"`
+	// PendingPrompt is the first prompt of a session not yet started. Start
+	// hands it to the server, which types it once the agent is ready, so it
+	// is never saved.
+	PendingPrompt string `json:"-"`
 	// Issue is the grapes issue the session was started for, or 0.
 	Issue int `json:"issue,omitempty"`
 	// MainCheckout means the session runs in the repository's main checkout,

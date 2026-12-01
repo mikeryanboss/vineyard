@@ -47,8 +47,15 @@ func (t *terminal) programStatus(data []byte) bool {
 		log.Printf("ignoring an OSC 7501 report: %v", err)
 	case r.sub:
 	case r.clear:
+		t.reports++
 		t.reported = nil
 	default:
+		t.reports++
+		if r.status.State == session.StateWorking && (t.reported == nil || t.reported.State != session.StateWorking) {
+			// The user's draft, if any, was just sent.
+			t.starts++
+			t.drafted = time.Time{}
+		}
 		t.reported = &r.status
 	}
 	return true
@@ -132,14 +139,20 @@ func (t *terminal) status(now time.Time) session.TerminalStatus {
 	if t.reported != nil {
 		return *t.reported
 	}
+	if !t.still(now, stillFor) {
+		return session.TerminalStatus{State: session.StateWorking}
+	}
+	return session.TerminalStatus{State: session.StateIdle}
+}
+
+// still reports whether the screen has stayed the same for d at now.
+// Callers must hold t.mu.
+func (t *terminal) still(now time.Time, d time.Duration) bool {
 	_, screen := t.render()
 	if !t.looked || screen != t.lookedAt {
 		t.looked, t.lookedAt, t.changed = true, screen, t.wrote
 	}
-	if now.Sub(t.changed) < stillFor {
-		return session.TerminalStatus{State: session.StateWorking}
-	}
-	return session.TerminalStatus{State: session.StateIdle}
+	return now.Sub(t.changed) >= d
 }
 
 // Statuses returns the status of every terminal, by name.

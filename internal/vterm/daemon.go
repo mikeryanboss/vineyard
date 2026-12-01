@@ -24,13 +24,15 @@ import (
 // in vineyards.go), so that servers of several protocols run side by side.
 // Never change Version or Exists: Client.Info and Client.Holds ask servers of
 // every protocol through them.
-const protocol = 8
+const protocol = 9
 
 // sameCallsSince is the oldest protocol whose calls, all but attaching, match
 // this build's, so that a Vineyard uses an older server of it or later for all
 // but attaching (NewOlderClient). Protocols 1 to 7 differ only in attaching,
-// and protocol 8 added Statuses, which a Vineyard does without on a server
-// before it.
+// protocol 8 added Statuses, which a Vineyard does without on a server
+// before it. Protocol 9 added Send and SetAutoYes, which a server before it
+// lacks (session.ErrNoTyping), and Start's Typing, which it ignores, and
+// dropped Paste, which no Vineyard calls since.
 // Raise it to protocol with any change to a call's arguments or results:
 // older servers then only say whether their terminals run.
 const sameCallsSince = 1
@@ -367,6 +369,14 @@ type StartArgs struct {
 	Name, Dir, Program string
 	Env                []string
 	Width, Height      int
+	Typing             session.Typing
+}
+
+type SendArgs struct{ Name, Text string }
+
+type AutoYesArgs struct {
+	Name string
+	On   bool
 }
 
 type HistoryArgs struct {
@@ -383,8 +393,6 @@ type KeysArgs struct {
 	Name string
 	Keys []string
 }
-
-type PasteArgs struct{ Name, Text string }
 
 type WheelArgs struct {
 	Name    string
@@ -404,7 +412,35 @@ func (s *Service) Start(args StartArgs, _ *struct{}) error {
 	}
 	log.Printf("terminal %s started %q in %s", args.Name, args.Program, args.Dir)
 	s.d.arm()
+	if err := s.d.terminals.SetAutoYes(args.Name, args.Typing.AutoYes); err != nil {
+		return err
+	}
+	if args.Typing.Prompt != "" {
+		_, err = s.d.terminals.Type(args.Name, args.Typing.Prompt)
+	}
+	return err
+}
+
+// sendWait is how long Send waits for its text to be typed.
+const sendWait = 2 * time.Second
+
+// Send queues a text to type into a terminal, and replies whether it was
+// typed within sendWait.
+func (s *Service) Send(args SendArgs, typed *bool) error {
+	done, err := s.d.terminals.Type(args.Name, args.Text)
+	if err != nil {
+		return err
+	}
+	select {
+	case <-done:
+		*typed = true
+	case <-time.After(sendWait):
+	}
 	return nil
+}
+
+func (s *Service) SetAutoYes(args AutoYesArgs, _ *struct{}) error {
+	return s.d.terminals.SetAutoYes(args.Name, args.On)
 }
 
 // List returns the names of the server's terminals, sorted.
@@ -439,10 +475,6 @@ func (s *Service) Resize(args ResizeArgs, _ *struct{}) error {
 
 func (s *Service) SendKeys(args KeysArgs, _ *struct{}) error {
 	return s.d.terminals.SendKeys(args.Name, args.Keys...)
-}
-
-func (s *Service) Paste(args PasteArgs, _ *struct{}) error {
-	return s.d.terminals.Paste(args.Name, args.Text)
 }
 
 func (s *Service) Wheel(args WheelArgs, reply *bool) (err error) {

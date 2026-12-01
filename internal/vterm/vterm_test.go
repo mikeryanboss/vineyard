@@ -84,19 +84,20 @@ func TestCaptureHistoryReturnsScrollbackThenScreen(t *testing.T) {
 	}
 }
 
-// The agent receives pastes bracketed when it asked for bracketed pastes, as
-// Claude Code does, and keys as their escape sequences.
-func TestPasteAndKeysReachTheProgram(t *testing.T) {
+// The agent receives typed texts as bracketed pastes when it asked for
+// those, as Claude Code does, and keys as their escape sequences.
+func TestPastesAndKeysReachTheProgram(t *testing.T) {
 	s := New()
 	start(t, s, "a", `printf '\033[?2004hready\n'; stty -echo; cat -v`)
 	waitFor(t, func() (string, error) { return s.Capture("a") }, "ready")
-	if err := s.Paste("a", "hello"); err != nil {
+	if _, err := s.Type("a", "hello"); err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, func() (string, error) { return s.Capture("a") }, "^[[200~hello^[[201~")
 	if err := s.SendKeys("a", "Up", "Enter"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() (string, error) { return s.Capture("a") }, "^[[200~hello^[[201~^[[A")
+	waitFor(t, func() (string, error) { return s.Capture("a") }, "^[[A")
 	if err := s.SendKeys("a", "F13"); err == nil {
 		t.Error("an unknown key was accepted")
 	}

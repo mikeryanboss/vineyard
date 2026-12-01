@@ -106,6 +106,22 @@ type terminal struct {
 	looked   bool
 	lookedAt uint64
 	changed  time.Time
+	// reports counts the program's reports, and starts the times it reported
+	// that it started working.
+	reports, starts int
+
+	// program is the command the terminal runs, which names its program.
+	program string
+	// queue holds the texts to type, in order.
+	queue []*delivery
+	// autoYes answers the program's permission prompts. answered is reports
+	// when the last report was answered, and answeredScreen fingerprints the
+	// last screen answered.
+	autoYes        bool
+	answered       int
+	answeredScreen uint64
+	// drafted is when the user last typed text not yet sent, or zero.
+	drafted time.Time
 }
 
 // Start runs program in dir on a new terminal of the given size, with the
@@ -143,6 +159,7 @@ func (s *Server) Start(name, dir, program string, env []string, width, height in
 		emu:      vt.NewEmulator(width, height),
 		modes:    map[ansi.Mode]bool{},
 		watchers: map[chan struct{}]bool{},
+		program:  program,
 	}
 	t.emu.SetScrollbackSize(historyLimit)
 	t.emu.SetCallbacks(vt.Callbacks{
@@ -152,6 +169,7 @@ func (s *Server) Start(name, dir, program string, env []string, width, height in
 	t.emu.RegisterOscHandler(statusCommand, t.programStatus)
 	s.terminals[name] = t
 	go t.forward()
+	go t.typeIn()
 	go func() {
 		t.mirror()
 		waitErr := cmd.Wait()
@@ -329,30 +347,14 @@ func (s *Server) SendKeys(name string, names ...string) error {
 	if err != nil {
 		return err
 	}
-	presses := make([]uv.KeyEvent, len(names))
-	for i, n := range names {
-		k, ok := keys[n]
-		if !ok {
+	for _, n := range names {
+		if _, ok := keys[n]; !ok {
 			return fmt.Errorf("unknown key %q", n)
 		}
-		presses[i] = uv.KeyPressEvent(k)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.emu.SendKeys(presses...)
-	return nil
-}
-
-// Paste types text into the terminal, as a bracketed paste if the program
-// asked for those.
-func (s *Server) Paste(name, text string) error {
-	t, err := s.terminal(name)
-	if err != nil {
-		return err
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.emu.Paste(text)
+	t.emu.SendKeys(presses(names)...)
 	return nil
 }
 

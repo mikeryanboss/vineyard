@@ -77,7 +77,7 @@ func serverSocket(t *testing.T) (string, []string) {
 // startVia runs program on a new terminal through c and ends it with the test.
 func startVia(t *testing.T, c *Client, name, program string) {
 	t.Helper()
-	if err := c.Start(name, t.TempDir(), program, 50, 12); err != nil {
+	if err := c.Start(name, t.TempDir(), program, 50, 12, session.Typing{}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Kill(name) })
@@ -105,7 +105,7 @@ func TestAgentsOutliveTheVineyardThatStartedThem(t *testing.T) {
 	if first.Exists("a") {
 		t.Fatal("a terminal exists before any server runs")
 	}
-	if err := first.Start("a", t.TempDir(), `echo started; sleep 30`, 50, 12); err != nil {
+	if err := first.Start("a", t.TempDir(), `echo started; sleep 30`, 50, 12, session.Typing{}); err != nil {
 		t.Fatal(err)
 	}
 	first.Close()
@@ -200,7 +200,7 @@ func TestServerOfAnotherVersionIsAnError(t *testing.T) {
 			go calls.ServeConn(conn)
 		}
 	}()
-	err = NewClient(socket).Start("a", t.TempDir(), "", 50, 12)
+	err = NewClient(socket).Start("a", t.TempDir(), "", 50, 12, session.Typing{})
 	if err == nil || !strings.Contains(err.Error(), "process 4242") {
 		t.Errorf("err = %v, want one naming the server's process", err)
 	}
@@ -225,7 +225,7 @@ func TestInfoAndLogDescribeTheServer(t *testing.T) {
 	}
 	t.Cleanup(func() { c.Close() })
 	startVia(t, c, "a", "sleep 30")
-	if err := c.Start("b", t.TempDir(), "echo boom; exit 3", 50, 12); err != nil {
+	if err := c.Start("b", t.TempDir(), "echo boom; exit 3", 50, 12, session.Typing{}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := c.Info()
@@ -364,7 +364,7 @@ func (fakeOlderServer) Capture(name string, reply *string) error {
 // protocols 1 to 6 as unhandled while keeping other calls working.
 func TestOlderClient(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "s")
-	if err := NewOlderClient(socket).Start("a", t.TempDir(), "", 50, 12); err == nil {
+	if err := NewOlderClient(socket).Start("a", t.TempDir(), "", 50, 12, session.Typing{}); err == nil {
 		t.Error("started a terminal without a server")
 	}
 	if _, err := os.Stat(socket); !os.IsNotExist(err) {

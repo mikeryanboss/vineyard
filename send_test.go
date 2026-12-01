@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/mikeryanboss/vineyard/internal/config"
 	"github.com/mikeryanboss/vineyard/internal/session"
@@ -22,14 +21,15 @@ import (
 type recordedDelivery struct {
 	name string
 	text string
-	keys []string
 }
 
+// sendRPCServer stands in for Vineyard's server: its terminals in live run,
+// and Send records each text and replies typed.
 type sendRPCServer struct {
 	mu         sync.Mutex
-	screens    map[string]func() (string, bool)
+	live       map[string]bool
+	typed      bool
 	deliveries []recordedDelivery
-	delivered  chan struct{}
 }
 
 func newSendRPCServer(t *testing.T) *sendRPCServer {
@@ -46,10 +46,7 @@ func newSendRPCServer(t *testing.T) *sendRPCServer {
 	}
 	t.Cleanup(func() { listener.Close() })
 
-	srv := &sendRPCServer{
-		screens:   map[string]func() (string, bool){},
-		delivered: make(chan struct{}, 16),
-	}
+	srv := &sendRPCServer{live: map[string]bool{}, typed: true}
 	calls := rpc.NewServer()
 	if err := calls.RegisterName("Terminals", srv); err != nil {
 		t.Fatal(err)
@@ -67,14 +64,12 @@ func newSendRPCServer(t *testing.T) *sendRPCServer {
 	return srv
 }
 
-func (s *sendRPCServer) setScreen(name string, fn func() (string, bool)) {
+func (s *sendRPCServer) run(names ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.screens[name] = fn
-}
-
-func (s *sendRPCServer) setStaticScreen(name, screen string) {
-	s.setScreen(name, func() (string, bool) { return screen, true })
+	for _, n := range names {
+		s.live[n] = true
+	}
 }
 
 func (s *sendRPCServer) Version(_ struct{}, reply *vterm.VersionReply) error {
@@ -84,50 +79,16 @@ func (s *sendRPCServer) Version(_ struct{}, reply *vterm.VersionReply) error {
 
 func (s *sendRPCServer) Exists(name string, reply *bool) error {
 	s.mu.Lock()
-	fn := s.screens[name]
-	s.mu.Unlock()
-	if fn == nil {
-		*reply = false
-		return nil
-	}
-	_, *reply = fn()
+	defer s.mu.Unlock()
+	*reply = s.live[name]
 	return nil
 }
 
-func (s *sendRPCServer) Capture(name string, reply *string) error {
-	s.mu.Lock()
-	fn := s.screens[name]
-	s.mu.Unlock()
-	if fn == nil {
-		return fmt.Errorf("%w: %s", vterm.ErrNoTerminal, name)
-	}
-	screen, ok := fn()
-	if !ok {
-		return fmt.Errorf("%w: %s", vterm.ErrNoTerminal, name)
-	}
-	*reply = screen
-	return nil
-}
-
-func (s *sendRPCServer) Paste(args vterm.PasteArgs, _ *struct{}) error {
+func (s *sendRPCServer) Send(args vterm.SendArgs, typed *bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.deliveries = append(s.deliveries, recordedDelivery{name: args.Name, text: args.Text})
-	return nil
-}
-
-func (s *sendRPCServer) SendKeys(args vterm.KeysArgs, _ *struct{}) error {
-	s.mu.Lock()
-	if n := len(s.deliveries); n > 0 && s.deliveries[n-1].name == args.Name && len(s.deliveries[n-1].keys) == 0 {
-		s.deliveries[n-1].keys = slices.Clone(args.Keys)
-	} else {
-		s.deliveries = append(s.deliveries, recordedDelivery{name: args.Name, keys: slices.Clone(args.Keys)})
-	}
-	s.mu.Unlock()
-	select {
-	case s.delivered <- struct{}{}:
-	default:
-	}
+	*typed = s.typed
 	return nil
 }
 
@@ -135,24 +96,6 @@ func (s *sendRPCServer) recorded() []recordedDelivery {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.deliveries)
-}
-
-func fastSendTimers(t *testing.T) *sync.WaitGroup {
-	t.Helper()
-	prevStill, prevPaste, prevPoll, prevSpawn := sendStillFor, sendPasteDelay, drainPollDelay, spawnDrainer
-	sendStillFor = 5 * time.Millisecond
-	sendPasteDelay = 2 * time.Millisecond
-	drainPollDelay = 5 * time.Millisecond
-	var drainers sync.WaitGroup
-	spawnDrainer = func(_, repoRoot, id string) error {
-		drainers.Go(func() { _ = runDrain(repoRoot, id) })
-		return nil
-	}
-	t.Cleanup(func() {
-		drainers.Wait()
-		sendStillFor, sendPasteDelay, drainPollDelay, spawnDrainer = prevStill, prevPaste, prevPoll, prevSpawn
-	})
-	return &drainers
 }
 
 func initSendTestRepo(t *testing.T) (repo, wtClaude, wtAgy string, store session.Store) {
@@ -199,14 +142,13 @@ func initSendTestRepo(t *testing.T) (repo, wtClaude, wtAgy string, store session
 	return repo, wtClaude, wtAgy, store
 }
 
-func TestRun_SendDeliversAcrossHarnessesWhenIdle(t *testing.T) {
+// vineyard send hands the server a message that says who sent it and how to
+// reply.
+func TestRun_SendDeliversAcrossHarnesses(t *testing.T) {
 	srv := newSendRPCServer(t)
-	fastSendTimers(t)
 	_, wtClaude, wtAgy, _ := initSendTestRepo(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-
-	srv.setStaticScreen("term-claude", "❯ ")
-	srv.setStaticScreen("term-agy", "> Type a message")
+	srv.run("term-claude", "term-agy")
 
 	// Send from a subdirectory of the agy worktree to the claude session by branch,
 	// with a message starting with '-' to verify flag parsing leaves it intact.
@@ -245,27 +187,21 @@ func TestRun_SendDeliversAcrossHarnessesWhenIdle(t *testing.T) {
 		{
 			name: "term-claude",
 			text: "<peer_message from=\"8/coms\" reply=\"vineyard send '8/coms' '...'\">\n- API change in internal/session is ready.\n</peer_message>",
-			keys: []string{"Enter"},
 		},
 		{
 			name: "term-agy",
 			text: "<peer_message from=\"7/fix\" reply=\"vineyard send '7/fix' '...'\">\nTests pass on my side.\n</peer_message>",
-			keys: []string{"Enter"},
 		},
 	}
-	if !slices.EqualFunc(got, want, func(a, b recordedDelivery) bool {
-		return a.name == b.name && a.text == b.text && slices.Equal(a.keys, b.keys)
-	}) {
+	if !slices.Equal(got, want) {
 		t.Errorf("deliveries =\n%+v\nwant\n%+v", got, want)
 	}
 }
 
 func TestRun_SendRefusesInvalidCallsAndClaudeToClaude(t *testing.T) {
 	srv := newSendRPCServer(t)
-	fastSendTimers(t)
 	repo, wtClaude, wtAgy, store := initSendTestRepo(t)
-	srv.setStaticScreen("term-claude", "❯ ")
-	srv.setStaticScreen("term-agy", "> ")
+	srv.run("term-claude", "term-agy")
 
 	// Add a paused session and two main-checkout sessions sharing "main".
 	for _, s := range []session.Session{
@@ -344,119 +280,35 @@ func TestRun_SendRefusesInvalidCallsAndClaudeToClaude(t *testing.T) {
 	}
 }
 
-func TestRun_SendQueuesWhileBusyAndDeliversInOrderOnceReady(t *testing.T) {
+// A recipient that is busy gets the message once it waits for input, which
+// vineyard send does not wait for.
+func TestRun_SendSaysWhenTheMessageIsQueued(t *testing.T) {
 	srv := newSendRPCServer(t)
-	drainers := fastSendTimers(t)
-	_, _, wtAgy, store := initSendTestRepo(t)
+	_, _, wtAgy, _ := initSendTestRepo(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-
-	// Start target blocked by PendingPrompt, then walk through every screen
-	// state where pasting must wait before finally settling on the main prompt.
-	if err := store.Replace(session.Session{
-		ID: "fix-111111", Title: "fix", Program: "claude",
-		Branch: "7/fix", PendingPrompt: "initial task",
-		TmuxName: "term-claude", Protocol: vterm.Protocol(),
-		Status: session.StatusRunning,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	var mu sync.Mutex
-	phase := "blank"
-	tick := 0
-	srv.setScreen("term-claude", func() (string, bool) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch phase {
-		case "blank":
-			return "   \n  ", true
-		case "spinning":
-			tick++
-			return fmt.Sprintf("Working %d…", tick), true
-		case "trust":
-			return "Do you trust the files in this folder?", true
-		case "permission":
-			return "Allow tool?\nNo, and tell Claude what to do differently", true
-		case "subagent-focus":
-			return "─ 7/fix ─\n❯ \n❯ ● main\n  ◯ general-purpose  Exploring  2s", true
-		case "subagent-view":
-			return "─ Exploring ─\n❯ \n  ◯ main\n  ● general-purpose  Exploring  2s", true
-		default:
-			return "─ 7/fix ─\n❯ \n  ● main\n  ◯ general-purpose  Exploring  2s", true
-		}
-	})
+	srv.run("term-claude")
+	srv.typed = false
 
 	t.Chdir(wtAgy)
-	for _, msg := range []string{"first note", "second note"} {
-		var stdout, stderr bytes.Buffer
-		if code := run([]string{"send", "7/fix", msg}, &stdout, &stderr); code != 0 {
-			t.Fatalf("send(%q) exit %d: %s", msg, code, stderr.String())
-		}
-		if strings.TrimSpace(stdout.String()) != "Queued for 7/fix" {
-			t.Errorf("stdout = %q, want Queued for 7/fix", stdout.String())
-		}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"send", "7/fix", "a note"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("send exit %d: %s", code, stderr.String())
 	}
-
-	// Clear PendingPrompt and step through each guarded screen state; none may trigger delivery.
-	if err := store.Replace(session.Session{
-		ID: "fix-111111", Title: "fix", Program: "claude",
-		Branch: "7/fix", PendingPrompt: "",
-		TmuxName: "term-claude", Protocol: vterm.Protocol(),
-		Status: session.StatusRunning,
-	}); err != nil {
-		t.Fatal(err)
+	if got, want := strings.TrimSpace(stdout.String()), "Queued for 7/fix: delivered once it waits for input"; got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
 	}
-	for _, p := range []string{"blank", "spinning", "trust", "permission", "subagent-focus", "subagent-view"} {
-		mu.Lock()
-		phase = p
-		mu.Unlock()
-		time.Sleep(15 * time.Millisecond)
-		if got := srv.recorded(); len(got) != 0 {
-			t.Fatalf("delivered during guarded phase %q: %+v", p, got)
-		}
-	}
-
-	// Settle on the main conversation with unfocused subagent list: both queued
-	// messages must arrive together in FIFO order.
-	mu.Lock()
-	phase = "ready"
-	mu.Unlock()
-
-	select {
-	case <-srv.delivered:
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for queued messages to deliver")
-	}
-	drainers.Wait()
-
-	got := srv.recorded()
-	if len(got) != 1 {
-		t.Fatalf("deliveries = %+v, want 1 batched delivery", got)
-	}
-	wantText := "<peer_message from=\"8/coms\" reply=\"vineyard send '8/coms' '...'\">\nfirst note\n</peer_message>\n\n" +
-		"<peer_message from=\"8/coms\" reply=\"vineyard send '8/coms' '...'\">\nsecond note\n</peer_message>"
-	if got[0].text != wantText || !slices.Equal(got[0].keys, []string{"Enter"}) {
-		t.Errorf("delivery = %+v, want text=%q keys=[Enter]", got[0], wantText)
+	if got := srv.recorded(); len(got) != 1 || got[0].name != "term-claude" {
+		t.Errorf("deliveries = %+v, want one to term-claude", got)
 	}
 }
 
-func TestRun_PeerMessagesDisabledMarksHelpAndStopsSendAndDrain(t *testing.T) {
+func TestRun_PeerMessagesDisabledMarksHelpAndStopsSend(t *testing.T) {
 	srv := newSendRPCServer(t)
-	drainers := fastSendTimers(t)
-	repo, _, wtAgy, store := initSendTestRepo(t)
+	repo, _, wtAgy, _ := initSendTestRepo(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	srv.run("term-claude")
 
-	if err := store.Replace(session.Session{
-		ID: "fix-111111", Title: "fix", Program: "claude",
-		Branch: "7/fix", PendingPrompt: "busy",
-		TmuxName: "term-claude", Protocol: vterm.Protocol(),
-		Status: session.StatusRunning,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	srv.setStaticScreen("term-claude", "❯ ")
-
-	// Default config: help shows send without a disabled note, and busy send queues.
+	// Default config: help shows send without a disabled note.
 	t.Chdir(wtAgy)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"help"}, &stdout, &stderr); code != 0 {
@@ -465,14 +317,9 @@ func TestRun_PeerMessagesDisabledMarksHelpAndStopsSendAndDrain(t *testing.T) {
 	if strings.Contains(stdout.String(), "disabled in config.toml") {
 		t.Fatalf("default help unexpectedly marked send disabled:\n%s", stdout.String())
 	}
-	stdout.Reset()
-	if code := run([]string{"send", "7/fix", "queued before disable"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("send before disable exit %d: %s", code, stderr.String())
-	}
 
 	// Disable peer_messages in the main checkout's .vineyard/config.toml:
-	// help in a linked worktree marks send disabled, send is refused, and the
-	// background drainer discards the already-queued message without delivering it.
+	// help in a linked worktree marks send disabled, and send is refused.
 	cfg, err := config.Load(config.Dir(repo))
 	if err != nil {
 		t.Fatal(err)
@@ -481,8 +328,6 @@ func TestRun_PeerMessagesDisabledMarksHelpAndStopsSendAndDrain(t *testing.T) {
 	if err := config.Save(config.Dir(repo), cfg); err != nil {
 		t.Fatal(err)
 	}
-	drainers.Wait()
-
 	for _, args := range [][]string{{"help"}, {"-h"}} {
 		stdout.Reset()
 		stderr.Reset()
@@ -501,8 +346,5 @@ func TestRun_PeerMessagesDisabledMarksHelpAndStopsSendAndDrain(t *testing.T) {
 	}
 	if got := srv.recorded(); len(got) != 0 {
 		t.Errorf("unexpected deliveries when peer_messages = false: %+v", got)
-	}
-	if _, err := os.Stat(filepath.Join(config.Dir(repo), "inbox", "fix-111111.json")); !os.IsNotExist(err) {
-		t.Errorf("queued inbox file remained after disabling peer_messages: err=%v", err)
 	}
 }

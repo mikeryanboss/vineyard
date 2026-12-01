@@ -22,19 +22,21 @@ import (
 type fakeTerminal struct {
 	live     map[string]string // name -> dir
 	programs map[string]string // name -> program last started
+	typings  map[string]Typing // name -> typing it last started with
 	startErr error
 }
 
 func newFakeTerminal() *fakeTerminal {
-	return &fakeTerminal{live: map[string]string{}, programs: map[string]string{}}
+	return &fakeTerminal{live: map[string]string{}, programs: map[string]string{}, typings: map[string]Typing{}}
 }
 
-func (f *fakeTerminal) Start(name, dir, program string, width, height int) error {
+func (f *fakeTerminal) Start(name, dir, program string, width, height int, typing Typing) error {
 	if f.startErr != nil {
 		return f.startErr
 	}
 	f.live[name] = dir
 	f.programs[name] = program
+	f.typings[name] = typing
 	return nil
 }
 
@@ -153,6 +155,30 @@ func TestStart_CreatesBranchWorktreeAndTerminal(t *testing.T) {
 	}
 	if head, _ := git.Head(m.Repo.Root); s.BaseCommit != head {
 		t.Errorf("base commit = %q, want HEAD %q", s.BaseCommit, head)
+	}
+}
+
+// The server types a new session's prompt and answers its prompts with
+// auto-yes, so Start hands both over and keeps no prompt; a resumed agent
+// gets auto-yes again but no prompt.
+func TestStart_HandsThePromptAndAutoYesToTheServer(t *testing.T) {
+	m, term := newTestManager(t)
+	s, err := m.Start(m.New(NewOptions{Title: "fix", Program: "claude", Prompt: "fix the bug", AutoYes: true, BranchPrefix: "test/", WorktreeDir: worktrees(m)}), 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := term.typings[s.TmuxName]; got != (Typing{Prompt: "fix the bug", AutoYes: true}) {
+		t.Errorf("started with %+v", got)
+	}
+	if s.PendingPrompt != "" {
+		t.Errorf("the session keeps its prompt %q", s.PendingPrompt)
+	}
+	delete(term.live, s.TmuxName)
+	if _, err := m.Resume(s, 80, 24); err != nil {
+		t.Fatal(err)
+	}
+	if got := term.typings[s.TmuxName]; got != (Typing{AutoYes: true}) {
+		t.Errorf("resumed with %+v", got)
 	}
 }
 
@@ -791,14 +817,14 @@ func TestStore_RoundTrip(t *testing.T) {
 	if sessions, err := store.Load(); err != nil || len(sessions) != 0 {
 		t.Fatalf("empty store = %v, %v", sessions, err)
 	}
-	if err := store.Add(Session{ID: "a", Title: "A", Status: StatusPaused, PendingPrompt: "go", Issue: 12}); err != nil {
+	if err := store.Add(Session{ID: "a", Title: "A", Status: StatusPaused, Issue: 12}); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := store.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded) != 1 || loaded[0].Title != "A" || loaded[0].PendingPrompt != "go" || loaded[0].Issue != 12 {
+	if len(loaded) != 1 || loaded[0].Title != "A" || loaded[0].Issue != 12 {
 		t.Errorf("loaded = %+v", loaded)
 	}
 }

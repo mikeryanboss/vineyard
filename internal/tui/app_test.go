@@ -41,19 +41,19 @@ type fakeBackend struct {
 	file       []session.Session   // sessions.json, which other Vineyards share
 	saved      [][]session.Session // the file after each write
 	follower   bool                // another Vineyard leads
-	pasted     []string
-	enters     []string
-	killed     []string
-	lost       map[string][]string // session ID -> commits only on its detached HEAD
-	branches   map[string]string   // session ID -> checked-out branch
-	resized    [][2]int
-	configs    []config.Config
-	recaps     map[string]recap.Recap // by session ID
-	attaches   int
-	attachCmd  tea.ExecCommand
-	tools      []*exec.Cmd // diff tools built
-	opened     [][2]int    // position and total of each subagent opened
-	openErr    error
+	// autoYes is each SetAutoYes, by session ID.
+	autoYes   map[string]bool
+	killed    []string
+	lost      map[string][]string // session ID -> commits only on its detached HEAD
+	branches  map[string]string   // session ID -> checked-out branch
+	resized   [][2]int
+	configs   []config.Config
+	recaps    map[string]recap.Recap // by session ID
+	attaches  int
+	attachCmd tea.ExecCommand
+	tools     []*exec.Cmd // diff tools built
+	opened    [][2]int    // position and total of each subagent opened
+	openErr   error
 	// conversation is what every Claude session's transcripts say, and
 	// events each subagent's transcript, by ID.
 	conversation  subagent.Conversation
@@ -268,17 +268,13 @@ func (f *fakeBackend) Resize(s session.Session, w, h int) error {
 	return nil
 }
 
-func (f *fakeBackend) SendEnter(s session.Session) error {
+func (f *fakeBackend) SetAutoYes(s session.Session, on bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.enters = append(f.enters, s.ID)
-	return nil
-}
-
-func (f *fakeBackend) Paste(s session.Session, text string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.pasted = append(f.pasted, text)
+	if f.autoYes == nil {
+		f.autoYes = map[string]bool{}
+	}
+	f.autoYes[s.ID] = on
 	return nil
 }
 
@@ -676,27 +672,8 @@ func TestApp_DetachingChecksStatusesQuickly(t *testing.T) {
 	}
 }
 
-func readySession(prompt string, autoYes bool) session.Session {
-	return session.Session{ID: "s1", Title: "S1", Program: "claude", Status: session.StatusReady, PendingPrompt: prompt, AutoYes: autoYes}
-}
-
-func TestApp_PendingPromptIsSentOnceReady(t *testing.T) {
-	m, backend := newTestModel(t, []session.Session{readySession("write tests", false)})
-	m = send(m, polled(true, screenStatus{id: "s1", hash: 7}))
-	if len(backend.pasted) != 0 {
-		t.Fatal("the prompt must wait until the screen has been still for a poll")
-	}
-	m = send(m, polled(true, screenStatus{id: "s1", hash: 7}))
-	if !slices.Equal(backend.pasted, []string{"write tests"}) || !slices.Equal(backend.enters, []string{"s1"}) {
-		t.Fatalf("pasted %q and pressed enter for %q", backend.pasted, backend.enters)
-	}
-	if m.sessions[0].PendingPrompt != "" {
-		t.Error("a delivered prompt must be cleared so it is never sent twice")
-	}
-	last := backend.saved[len(backend.saved)-1]
-	if last[0].PendingPrompt != "" {
-		t.Error("the cleared prompt must be saved")
-	}
+func readySession() session.Session {
+	return session.Session{ID: "s1", Title: "S1", Program: "claude", Status: session.StatusReady}
 }
 
 // A session whose multiplexer keeps statuses shows what its agent reports,
@@ -744,31 +721,10 @@ func TestApp_StatusFollowsWhatTheMultiplexerSays(t *testing.T) {
 	}
 }
 
-// A pending prompt is typed once the agent says it waits for input, and
-// held while it is blocked, as at the question whether to trust its folder.
-func TestApp_PendingPromptWaitsForAReportedIdle(t *testing.T) {
-	m, backend := newTestModel(t, []session.Session{readySession("write tests", false)})
-	say := func(st session.TerminalStatus) {
-		backend.mu.Lock()
-		backend.statuses = map[string]session.TerminalStatus{"s1": st}
-		backend.mu.Unlock()
-		m = send(m, statusTickMsg{})
-	}
-	say(session.TerminalStatus{State: session.StateBlocked, Kind: "permission", Message: "trust this folder", Reported: true})
-	say(session.TerminalStatus{State: session.StateBlocked, Kind: "permission", Message: "trust this folder", Reported: true})
-	if len(backend.pasted) != 0 {
-		t.Fatalf("pasted %q into a blocked agent", backend.pasted)
-	}
-	say(session.TerminalStatus{State: session.StateIdle, Reported: true})
-	if !slices.Equal(backend.pasted, []string{"write tests"}) {
-		t.Errorf("pasted %q, want the prompt once the agent is idle", backend.pasted)
-	}
-}
-
 // Resume continues the conversation a Claude session was last seen in, so the
 // leader saves it whenever it changes, as after /clear.
 func TestApp_LeaderSavesTheConversationToResume(t *testing.T) {
-	m, backend := newTestModel(t, []session.Session{readySession("", false)})
+	m, backend := newTestModel(t, []session.Session{readySession()})
 	before := len(backend.saved)
 	poll := func(lead bool, id string) {
 		m = send(m, polled(lead, screenStatus{id: "s1", hash: 7, conversation: subagent.Conversation{ID: id}}))
@@ -823,66 +779,15 @@ func TestApp_StatusPollSavesAgyConversation(t *testing.T) {
 	}
 }
 
-func TestApp_TrustPromptHoldsPendingPrompt(t *testing.T) {
-	m, backend := newTestModel(t, []session.Session{readySession("go", false)})
-	m = send(m, polled(true, screenStatus{id: "s1", hash: 7, trust: true}))
-	m = send(m, polled(true, screenStatus{id: "s1", hash: 7, trust: true}))
-	if len(backend.pasted) != 0 || len(backend.enters) != 0 {
-		t.Error("nothing may be typed into a trust prompt without auto-yes")
-	}
-	if m.sessions[0].PendingPrompt != "go" {
-		t.Error("the prompt must be kept for after the trust prompt is answered")
-	}
-}
-
-func TestApp_AutoYesAnswersPermissionPrompts(t *testing.T) {
-	m, backend := newTestModel(t, []session.Session{readySession("", true)})
-	send(m, polled(true, screenStatus{id: "s1", hash: 7, permission: true}))
-	if !slices.Equal(backend.enters, []string{"s1"}) {
-		t.Errorf("enters = %q, want one for s1", backend.enters)
-	}
-
-	m, backend = newTestModel(t, []session.Session{readySession("", false)})
-	send(m, polled(true, screenStatus{id: "s1", hash: 7, permission: true}))
-	if len(backend.enters) != 0 {
-		t.Error("without auto-yes, permission prompts are left for the user")
-	}
-}
-
-// Every Vineyard on a repository polls every screen; only the one that leads
-// types into agents, so no prompt is pasted twice and no Enter lands on the
-// agent's next question.
-func TestApp_OnlyTheLeaderTypesIntoAgents(t *testing.T) {
-	m, backend := newTestModel(t, []session.Session{readySession("write tests", true)})
-	for range 2 {
-		m = send(m, polled(false, screenStatus{id: "s1", hash: 7, permission: true}))
-	}
-	if len(backend.pasted) != 0 || len(backend.enters) != 0 {
-		t.Fatalf("a follower pasted %q and pressed enter for %q", backend.pasted, backend.enters)
-	}
-	if m.sessions[0].PendingPrompt != "write tests" {
-		t.Fatal("a follower must leave the pending prompt to the leader")
-	}
-	m = send(m, polled(true, screenStatus{id: "s1", hash: 7}))
-	if !slices.Equal(backend.pasted, []string{"write tests"}) {
-		t.Errorf("the leader pasted %q, want the pending prompt", backend.pasted)
-	}
-}
-
 // A reload that read the file before this process's own write must not undo
-// it: restoring a delivered prompt would send it again.
+// it.
 func TestApp_StaleReloadIsDropped(t *testing.T) {
-	m, backend := newTestModel(t, []session.Session{readySession("write tests", false)})
+	m, backend := newTestModel(t, []session.Session{readySession()})
 	stale := reloadedMsg{sessions: slices.Clone(backend.file), writes: m.writes}
-	m = send(m, polled(true, screenStatus{id: "s1", hash: 7}))
-	m = send(m, polled(true, screenStatus{id: "s1", hash: 7}))
+	m = keys(m, "a")
 	m = send(m, stale)
-	if m.sessions[0].PendingPrompt != "" {
-		t.Fatal("a reload that predates the write restored the delivered prompt")
-	}
-	m = send(m, polled(true, screenStatus{id: "s1", hash: 7}))
-	if len(backend.pasted) != 1 {
-		t.Errorf("pasted %q, want the prompt once", backend.pasted)
+	if !m.sessions[0].AutoYes {
+		t.Fatal("a reload that predates the write undid turning auto-yes on")
 	}
 }
 
@@ -962,7 +867,9 @@ func TestApp_PauseAndResume(t *testing.T) {
 	}
 }
 
-func TestApp_ToggleAutoYesIsSaved(t *testing.T) {
+// Auto-yes is saved for the next start, and its server, which answers the
+// agent's prompts, is told at once.
+func TestApp_ToggleAutoYesIsSavedAndTold(t *testing.T) {
 	m, backend := newTestModel(t, testutil.Sessions())
 	m = keys(m, "a")
 	if !m.sessions[0].AutoYes {
@@ -970,6 +877,9 @@ func TestApp_ToggleAutoYesIsSaved(t *testing.T) {
 	}
 	if last := backend.saved[len(backend.saved)-1]; !last[0].AutoYes {
 		t.Error("the change should be saved")
+	}
+	if id := m.sessions[0].ID; !backend.autoYes[id] {
+		t.Errorf("the server was told %v, want auto-yes on for %s", backend.autoYes, id)
 	}
 }
 
@@ -1699,7 +1609,7 @@ func TestApp_EnterOnASubagentRowOpensItThenAttaches(t *testing.T) {
 	conv := running("one", "two", "three", "four")
 	m = send(m, polled(false, screenStatus{id: "login-1", hash: 1, subagents: listed, conversation: conv}))
 	m = keys(m, "l", "j", "j", "j") // the third subagent, the second Claude Code draws
-	if len(backend.opened) != 0 || len(backend.enters) != 0 || backend.attaches != 0 {
+	if len(backend.opened) != 0 || backend.attaches != 0 {
 		t.Fatal("selecting a subagent row must not type into the agent")
 	}
 	m = keys(m, "enter")

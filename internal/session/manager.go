@@ -22,7 +22,9 @@ import (
 // Terminal runs programs in named, detachable terminal sessions: Vineyard's
 // server (*vterm.Client).
 type Terminal interface {
-	Start(name, dir, program string, width, height int) error
+	// Start runs program in dir on a new terminal, and has the server type
+	// into it as typing says.
+	Start(name, dir, program string, width, height int, typing Typing) error
 	Exists(name string) bool
 	Kill(name string) error
 }
@@ -176,10 +178,11 @@ func (m *Manager) Start(s Session, width, height int) (Session, error) {
 			return s, err
 		}
 		s.Branch = branch
-		if err := terminal.Start(s.TmuxName, s.WorktreePath, s.Program, width, height); err != nil {
+		if err := terminal.Start(s.TmuxName, s.WorktreePath, s.Program, width, height, startTyping(s)); err != nil {
 			return s, fmt.Errorf("starting %q: %w", s.Program, err)
 		}
 		s.Status = StatusRunning
+		s.PendingPrompt = ""
 		return s, nil
 	}
 	base, err := git.Head(m.Repo.Checkout)
@@ -195,7 +198,7 @@ func (m *Manager) Start(s Session, width, height int) (Session, error) {
 	if err := git.AddWorktree(m.Repo.Root, s.WorktreePath, s.Branch, base); err != nil {
 		return s, err
 	}
-	if err := terminal.Start(s.TmuxName, s.WorktreePath, launchCommand(s), width, height); err != nil {
+	if err := terminal.Start(s.TmuxName, s.WorktreePath, launchCommand(s), width, height, startTyping(s)); err != nil {
 		cleanup := errors.Join(
 			git.RemoveWorktree(m.Repo.Root, s.WorktreePath),
 			git.DeleteBranch(m.Repo.Root, s.Branch),
@@ -203,7 +206,14 @@ func (m *Manager) Start(s Session, width, height int) (Session, error) {
 		return s, errors.Join(fmt.Errorf("starting %q: %w", s.Program, err), cleanup)
 	}
 	s.Status = StatusRunning
+	s.PendingPrompt = ""
 	return s, nil
+}
+
+// startTyping is what the server types into the program s starts with: its
+// first prompt, which the server now holds, and auto-yes answers.
+func startTyping(s Session) Typing {
+	return Typing{Prompt: s.PendingPrompt, AutoYes: s.AutoYes}
 }
 
 // freeBranch returns name, numbered if a branch by that name exists.
@@ -273,7 +283,7 @@ func (m *Manager) Resume(s Session, width, height int) (Session, error) {
 		if err != nil {
 			return s, err
 		}
-		if err := terminal.Start(s.TmuxName, s.WorktreePath, program, width, height); err != nil {
+		if err := terminal.Start(s.TmuxName, s.WorktreePath, program, width, height, Typing{AutoYes: s.AutoYes}); err != nil {
 			return s, err
 		}
 		if conversation != "" {
@@ -604,7 +614,7 @@ func (m *Manager) EnsureShell(s Session, width, height int) error {
 	if terminal.Exists(s.ShellName()) {
 		return nil
 	}
-	return terminal.Start(s.ShellName(), s.WorktreePath, "", width, height)
+	return terminal.Start(s.ShellName(), s.WorktreePath, "", width, height, Typing{})
 }
 
 // Push commits the session's work and pushes the checked-out branch to origin.
