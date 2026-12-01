@@ -300,6 +300,22 @@ func (c *Client) SetAutoYes(name string, on bool) error {
 	return typingErr(c.callTerminal(name, "SetAutoYes", AutoYesArgs{Name: name, On: on}, &struct{}{}))
 }
 
+// Frame returns what a Vineyard needs to draw the named terminal. Servers
+// that lack the call fail with session.ErrNoFrames.
+func (c *Client) Frame(name string) (session.Frame, error) {
+	var f session.Frame
+	err := c.callTerminal(name, "Frame", name, &f)
+	if err != nil && strings.Contains(err.Error(), "can't find method") {
+		return f, session.ErrNoFrames
+	}
+	return f, err
+}
+
+// Input passes what the user did to the named terminal's program.
+func (c *Client) Input(name string, events []session.Input) error {
+	return c.callTerminal(name, "Input", InputArgs{Name: name, Events: events}, &struct{}{})
+}
+
 // typingErr is session.ErrNoTyping in place of err from a server that lacks
 // the call.
 func typingErr(err error) error {

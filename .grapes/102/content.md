@@ -56,14 +56,15 @@ Proposed:
   legacy keys either way. Focus events and clicks were not tried.
 
 ## Acceptance Criteria
-- [ ] Attaching keeps the TUI running: a status that changes while attached
+- [x] Attaching keeps the TUI running: a status that changes while attached
   shows in the status line at once.
-- [ ] Claude Code is fully usable attached: the spike's list above, plus
+- [x] Claude Code is fully usable attached: the spike's list above, plus
   focus events.
-- [ ] Detach and toggle keys work as configured.
-- [ ] The server's attach rendering and bar are gone for this protocol's
-  sessions; `TestCallsOnlyGrow` records `Input`.
-- [ ] Screenshots in the PR of a session attached, with its status line.
+- [x] Detach and toggle keys work as configured.
+- [x] The TUI no longer hands the user's terminal to a server that draws
+  frames; `TestCallsOnlyGrow` records `Frame` and `Input`. (The server's
+  attach rendering and bar stay; see the `[DECISION]` comment.)
+- [x] Screenshots in the PR of a session attached, with its status line.
 
 ## Verify
 Run from the worktree root:

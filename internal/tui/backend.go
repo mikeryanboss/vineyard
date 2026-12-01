@@ -42,6 +42,12 @@ type Backend interface {
 	// and returns the answers by session ID. It leaves out a session whose
 	// server keeps no statuses, and one whose terminal is gone.
 	Statuses(sessions []session.Session) (map[string]session.TerminalStatus, error)
+	// Frame returns what the TUI needs to draw the terminal of the session's
+	// agent, or its shell, while attached to it, and Input passes what the
+	// user does there to it. A server that draws no frames fails with
+	// session.ErrNoFrames; the TUI then hands it the user's terminal.
+	Frame(s session.Session, shell bool) (session.Frame, error)
+	Input(s session.Session, shell bool, events []session.Input) error
 	// AttachCommand and ShellAttachCommand hand the user's terminal to the
 	// session's agent or shell, as how says.
 	AttachCommand(s session.Session, how session.Attachment) tea.ExecCommand
@@ -124,6 +130,8 @@ type Terminal interface {
 	// n > 0, down when n < 0—if the named terminal is on the alternate screen
 	// with mouse tracking enabled, and reports whether it took the wheel.
 	Wheel(name string, x, y, n int) (bool, error)
+	Frame(name string) (session.Frame, error)
+	Input(name string, events []session.Input) error
 	// Statuses returns what the program in each terminal is doing, by
 	// terminal name, or session.ErrNoStatuses when the server keeps none.
 	Statuses() (map[string]session.TerminalStatus, error)
@@ -181,6 +189,22 @@ func (b LiveBackend) CaptureHistory(s session.Session, lines int) (string, error
 
 func (b LiveBackend) Resize(s session.Session, width, height int) error {
 	return b.terminal(s).Resize(s.TmuxName, width, height)
+}
+
+// terminalName returns the name of s's agent's terminal, or its shell's.
+func terminalName(s session.Session, shell bool) string {
+	if shell {
+		return s.ShellName()
+	}
+	return s.TmuxName
+}
+
+func (b LiveBackend) Frame(s session.Session, shell bool) (session.Frame, error) {
+	return b.terminal(s).Frame(terminalName(s, shell))
+}
+
+func (b LiveBackend) Input(s session.Session, shell bool, events []session.Input) error {
+	return b.terminal(s).Input(terminalName(s, shell), events)
 }
 
 func (b LiveBackend) SetAutoYes(s session.Session, on bool) error {

@@ -529,8 +529,27 @@ them.
   program's cursor-key mode and brackets pastes when the program asked for
   that. The emulator answers the program's terminal queries itself. One
   goroutine copies both to the program, so none of them may block on `mu`.
-- **Attach**: as tmux's client does, the client passes the user's terminal to
-  the server: an `a` connection whose first byte carries the input and output
+- **Attached in the TUI** (`internal/tui/attached`, `internal/vterm/input.go`):
+  the TUI draws the terminal the user attaches to itself, full size, with a
+  status line under it, and keeps running. It asks the server for a `Frame`
+  30 times a second (the rendered screen, the cursor, the mouse reporting and
+  focus reports the program asked for), which also sets the TUI's own mouse
+  mode and focus reporting, and sends what the user does as `Input`s, in
+  order, from one goroutine per attachment. The server encodes each with the
+  terminal's emulator for the modes the program set: keys for its cursor-key
+  mode, pastes bracketed, the mouse in its encoding (motion only in the modes
+  that report it), focus as `ESC [ I` and `ESC [ O`; typed text marks the
+  user's draft (Typing Into Agents). The detach and status line keys stay
+  with the TUI. The wheel over a program that takes no mouse scrolls its
+  scrollback (`CaptureHistory`) until a key. The status line lists the other
+  active sessions with the statuses the TUI's own polls keep: blocked (◆),
+  running (◑), ready (●), and ready after running during the attachment (✓).
+  The terminal takes all rows but the status line's. When a frame fails, as
+  when the program exits, the attachment ends. A server that draws no frames
+  (before `Frame`, `session.ErrNoFrames`) gets the user's terminal as below.
+- **Attach**: for servers that draw no frames, and Vineyards of earlier
+  builds, the client passes the user's terminal to the server, as tmux's
+  client does: an `a` connection whose first byte carries the input and output
   file descriptors (`SCM_RIGHTS`), then an `AttachRequest` with the user's
   environment, terminal size, keys, and status bar. The server puts that terminal in raw mode,
   enters the alternate screen, enables SGR mouse reporting, and redraws the emulator on it with
@@ -621,8 +640,9 @@ check that first saw it means ready.
 The screen is still captured every second for every session, for the
 subagent rows.
 
-No check runs while the user is attached, because `tea.Exec` blocks the TUI's
-event loop. Detaching therefore checks at once and then every 100 ms for a
+The checks go on while the TUI draws an attached terminal. While it hands the
+user's terminal to a server that draws no frames, none runs, because
+`tea.Exec` blocks the TUI's event loop. Detaching therefore checks at once and then every 100 ms for a
 second, so the statuses and subagents that changed meanwhile show within
 `stillFor`, not after several one-second checks.
 
