@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Render a screen captured with `scripts/drive screen 1 -e` to a PNG, for pull
+# requests. See "Screenshots for Pull Requests" in docs/development.md.
+set -euo pipefail
+
+if [ $# -ne 2 ]; then
+	echo "usage: scripts/shot <capture.ansi> <shot.png>" >&2
+	echo "runs \$FREEZE, else freeze from PATH" >&2
+	exit 2
+fi
+capture=$1 png=$2
+
+# Without a monospace font file, freeze falls back to a proportional font, and
+# borders and columns stop lining up. Fedora and Debian keep DejaVu Sans Mono
+# in different directories.
+font=$(find /usr/share/fonts -name DejaVuSansMono.ttf -print -quit)
+if [ -z "$font" ]; then
+	echo "scripts/shot: DejaVuSansMono.ttf not found under /usr/share/fonts" >&2
+	exit 1
+fi
+
+# freeze ignores resets to the default colours (\e[0m, \e[39m, \e[49m), so
+# default-colour text comes out faint and a selected row's background runs
+# across the pane: replace them with Vineyard's light colours.
+fixed=$(mktemp -p "$(dirname "$png")" --suffix=.ansi)
+trap 'rm -f "$fixed"' EXIT
+sed -e 's/\x1b\[0m/\x1b[0m\x1b[38;5;235m\x1b[48;5;231m/g' -e 's/\x1b\[39m/\x1b[38;5;235m/g' \
+	-e 's/\x1b\[49m/\x1b[48;5;231m/g' -e 's/^/\x1b[38;5;235m\x1b[48;5;231m/' "$capture" >"$fixed"
+
+# freeze reads its standard input when that is not a terminal, and then waits
+# forever. The family must name the file's font, or freeze still falls back.
+"${FREEZE:-freeze}" "$fixed" --language ansi --theme github --background "#ffffff" \
+	--window=false --border.radius 0 --line-height 1 \
+	--font.family "DejaVu Sans Mono" --font.file "$font" -o "$png" </dev/null

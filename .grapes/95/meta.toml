@@ -1,0 +1,6 @@
+title = 'Render PR screenshots in a monospace font'
+status = 'done'
+priority = 'medium'
+labels = ['docs', 'tooling']
+created = 2026-12-01T12:47:00Z
+updated = 2026-12-01T12:49:00Z
