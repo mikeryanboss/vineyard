@@ -28,8 +28,8 @@ const (
 // stillFor is how long a screen must stay unchanged to show that a program
 // that reports no status waits. Agents animate continuously while working:
 // running Claude Code agents were measured to change their screens at least
-// every 0.45s.
-const stillFor = 600 * time.Millisecond
+// every 0.45s. Tests shorten it.
+var stillFor = 600 * time.Millisecond
 
 // programStatus takes an OSC 7501 string, data, from the terminal's program:
 // it answers the probe, and records a report as the terminal's status. The

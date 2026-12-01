@@ -57,8 +57,9 @@ func reporter(t *testing.T, s *Server, name string) (report func(body string), i
 
 // fastTyping shortens the server's waits for the test.
 func fastTyping(t *testing.T) {
-	settleFor, startWithin = 100*time.Millisecond, 300*time.Millisecond
-	t.Cleanup(func() { settleFor, startWithin = stillFor, 2*time.Second })
+	still, settle, start := stillFor, settleFor, startWithin
+	stillFor, settleFor, startWithin = 300*time.Millisecond, 100*time.Millisecond, 300*time.Millisecond
+	t.Cleanup(func() { stillFor, settleFor, startWithin = still, settle, start })
 }
 
 // typedIn waits until input returns want, and fails if it returns more.
@@ -113,17 +114,21 @@ func TestTextsAreTypedWhenTheProgramWaits(t *testing.T) {
 // A program that reports nothing gets a text once its screen has stayed
 // still, and not while the screen is blank.
 func TestTextsWaitForAStillScreen(t *testing.T) {
+	fastTyping(t)
 	s := New()
 	print, input := fakeAgent(t, s, "aider")
 	if _, err := s.Type("a", "one"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(stillFor + 200*time.Millisecond)
+	time.Sleep(stillFor + 100*time.Millisecond)
 	if got := input(); got != "" {
 		t.Fatalf("typed %q into a blank screen", got)
 	}
 	print("> ")
-	stillTyped(t, input, "")
+	time.Sleep(stillFor / 2)
+	if got := input(); got != "" {
+		t.Fatalf("typed %q before the screen was still", got)
+	}
 	typedIn(t, input, "one\r")
 }
 
