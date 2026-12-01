@@ -166,6 +166,10 @@ func (o olderVineyard) Wheel(name string, _, _, _ int) (bool, error) {
 	return false, o.fail(name)
 }
 
+func (o olderVineyard) Statuses() (map[string]session.TerminalStatus, error) {
+	return nil, session.ErrNoStatuses
+}
+
 // Attach attaches through the server's own executable, which speaks its
 // protocol.
 func (o olderVineyard) Attach(name string, how session.Attachment) tea.ExecCommand {

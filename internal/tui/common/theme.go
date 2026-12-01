@@ -9,6 +9,7 @@ import (
 
 // Status icons, one visible cell wide.
 const (
+	IconBlocked = "◆"
 	IconRunning = "◑"
 	IconReady   = "●"
 	IconLoading = "◌"
@@ -21,7 +22,7 @@ const (
 // grapes, so the two tools look like one family side by side.
 type palette struct {
 	Accent, AccentBg, Border, Text, Muted, Faint, Surface string
-	Running, Ready, Loading, Paused, Stopped              string
+	Blocked, Running, Ready, Loading, Paused, Stopped     string
 	Error                                                 string
 	AddFg, AddBg, AddEmph, DelFg, DelBg, DelEmph          string
 	// SyntaxStyle names the Chroma style for code in diffs.
@@ -31,7 +32,7 @@ type palette struct {
 var darkPalette = palette{
 	Accent: "#a371f7", AccentBg: "#2d1b69", Border: "#30363d", Text: "#e6edf3",
 	Muted: "#8b949e", Faint: "#484f58", Surface: "#161b22",
-	Running: "#d29922", Ready: "#3fb950", Loading: "#388bfd", Paused: "#8b949e", Stopped: "#6e7681",
+	Blocked: "#f85149", Running: "#d29922", Ready: "#3fb950", Loading: "#388bfd", Paused: "#8b949e", Stopped: "#6e7681",
 	Error: "#f85149",
 	AddFg: "#3fb950", AddBg: "#12261e", AddEmph: "#1f5130",
 	DelFg: "#f85149", DelBg: "#2d1517", DelEmph: "#6b2a2c",
@@ -41,7 +42,7 @@ var darkPalette = palette{
 var lightPalette = palette{
 	Accent: "#8250df", AccentBg: "#eddeff", Border: "#d0d7de", Text: "#1f2328",
 	Muted: "#656d76", Faint: "#afb8c1", Surface: "#f6f8fa",
-	Running: "#9a6700", Ready: "#1a7f37", Loading: "#0969da", Paused: "#656d76", Stopped: "#8c959f",
+	Blocked: "#cf222e", Running: "#9a6700", Ready: "#1a7f37", Loading: "#0969da", Paused: "#656d76", Stopped: "#8c959f",
 	Error: "#cf222e",
 	AddFg: "#1a7f37", AddBg: "#e6ffec", AddEmph: "#abf2bc",
 	DelFg: "#cf222e", DelBg: "#ffebe9", DelEmph: "#ffc1bc",
@@ -114,6 +115,7 @@ func NewTheme(isDark bool) Theme {
 		ColorDelEmph: c(p.DelEmph),
 		SyntaxStyle:  p.SyntaxStyle,
 		statusColors: map[session.Status]color.Color{
+			session.StatusBlocked: c(p.Blocked),
 			session.StatusRunning: c(p.Running),
 			session.StatusReady:   c(p.Ready),
 			session.StatusLoading: c(p.Loading),
@@ -153,6 +155,8 @@ func (t Theme) StatusColor(s session.Status) color.Color {
 // StatusIcon returns the icon for a session status.
 func StatusIcon(s session.Status) string {
 	switch s {
+	case session.StatusBlocked:
+		return IconBlocked
 	case session.StatusRunning:
 		return IconRunning
 	case session.StatusReady:

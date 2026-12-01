@@ -58,8 +58,6 @@ type Peer struct {
 	// Terminal names its terminal in the multiplexer.
 	Terminal string `json:"terminal"`
 	Title    string `json:"title"`
-	// Running is whether Vineyard last saw it running.
-	Running bool `json:"running"`
 }
 
 // Manager performs session lifecycle operations for one repository.

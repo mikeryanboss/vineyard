@@ -4,6 +4,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -17,10 +18,15 @@ type Status string
 const (
 	// StatusLoading means the worktree or tmux session is being set up.
 	StatusLoading Status = "loading"
-	// StatusRunning means the agent's screen is changing: it is working.
+	// StatusRunning means the agent is working: it says so, or its screen is
+	// changing.
 	StatusRunning Status = "running"
-	// StatusReady means the agent's screen is still: it is waiting for input.
+	// StatusReady means the agent is waiting for input: it says so, or its
+	// screen is still.
 	StatusReady Status = "ready"
+	// StatusBlocked means the agent says it cannot go on without the user:
+	// it asks a question, wants permission, or failed.
+	StatusBlocked Status = "blocked"
 	// StatusPaused means the worktree was removed and the branch kept.
 	StatusPaused Status = "paused"
 	// StatusStopped means the tmux session ended (the agent exited, or the
@@ -30,8 +36,50 @@ const (
 
 // Active reports whether the session has a live tmux session to watch.
 func (s Status) Active() bool {
-	return s == StatusRunning || s == StatusReady
+	return s == StatusRunning || s == StatusReady || s == StatusBlocked
 }
+
+// State is what a terminal's program is doing, in the words of the Program
+// Status Protocol (OSC 7501).
+type State string
+
+const (
+	StateWorking State = "working"
+	StateIdle    State = "idle"
+	// StateDone is idle after finishing a turn.
+	StateDone    State = "done"
+	StateBlocked State = "blocked"
+	StateError   State = "error"
+)
+
+// TerminalStatus is what a multiplexer knows about the program in one of its
+// terminals.
+type TerminalStatus struct {
+	State State
+	// Kind says why a reporting program is blocked: "permission", "question",
+	// or "auth". Message is the program's own words for what it is doing or
+	// waiting for. Both may be empty.
+	Kind, Message string
+	// Reported is set when the program reported the state itself, and unset
+	// when the multiplexer guessed it from the screen: working while the
+	// screen changes, idle once it is still.
+	Reported bool
+}
+
+// Status returns the session status that shows t.
+func (t TerminalStatus) Status() Status {
+	switch t.State {
+	case StateWorking:
+		return StatusRunning
+	case StateBlocked, StateError:
+		return StatusBlocked
+	}
+	return StatusReady
+}
+
+// ErrNoStatuses is the error of a multiplexer that keeps no statuses of its
+// terminals: tmux, and Vineyard's servers before protocol 8.
+var ErrNoStatuses = errors.New("this multiplexer keeps no terminal statuses")
 
 // Session is one agent working in its own worktree, or a program, such as a
 // shell, running in the main checkout.

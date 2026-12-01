@@ -10,13 +10,13 @@ import (
 	"github.com/mikeryanboss/vineyard/internal/session"
 )
 
-// sampleEvery is how often an attached terminal's status bar fingerprints the
-// other sessions' screens, as often as Vineyard polls them.
+// sampleEvery is how often an attached terminal's status bar asks for the
+// other sessions' statuses, as often as Vineyard does.
 const sampleEvery = time.Second
 
 // bar is the status bar on the last row of an attached terminal. It names
-// the session attached to, lists the other sessions, each running, ready, or
-// finished, and the keys that detach and hide it.
+// the session attached to, lists the other sessions, each blocked, running,
+// ready, or finished, and the keys that detach and hide it.
 type bar struct {
 	// shown is set while the user wants the bar, and visible while it is
 	// drawn: when shown, unless it would leave the program no row.
@@ -33,11 +33,9 @@ type bar struct {
 // peer is a session the bar lists.
 type peer struct {
 	session.Peer
-	// screen fingerprints its screen when last sampled; sampled is set once
-	// it has been.
-	screen  uint64
-	sampled bool
-	// ran is set once it has been seen running during the attachment, and
+	// state is what its program was doing when last sampled.
+	state session.State
+	// ran is set once it has been seen working during the attachment, and
 	// gone once its terminal has ended.
 	ran, gone bool
 }
@@ -51,7 +49,7 @@ func newBar(shown bool, title string, peers []session.Peer, detach, toggle []str
 		b.colors = darkBar
 	}
 	for _, p := range peers {
-		b.peers = append(b.peers, peer{Peer: p, ran: p.Running})
+		b.peers = append(b.peers, peer{Peer: p})
 	}
 	return b
 }
@@ -66,25 +64,17 @@ func (b *bar) fit(height int) int {
 	return height
 }
 
-// sample fingerprints each peer's screen on s. A screen changed since the
-// last sample is running and one unchanged is ready, as Vineyard decides;
-// until a peer has been sampled twice, it keeps the status Vineyard sent.
-func (b *bar) sample(s *Server) {
+// sample takes each peer's status from statuses, the server's, by terminal.
+func (b *bar) sample(statuses map[string]session.TerminalStatus) {
 	for i := range b.peers {
 		p := &b.peers[i]
-		t, err := s.terminal(p.Terminal)
-		if err != nil {
+		st, ok := statuses[p.Terminal]
+		if !ok {
 			p.gone = true
 			continue
 		}
-		t.mu.Lock()
-		_, screen := t.render()
-		t.mu.Unlock()
-		if p.sampled {
-			p.Running = screen != p.screen
-		}
-		p.ran = p.ran || p.Running
-		p.screen, p.sampled = screen, true
+		p.state = st.State
+		p.ran = p.ran || st.State == session.StateWorking
 	}
 }
 
@@ -92,7 +82,8 @@ func (b *bar) sample(s *Server) {
 type peerStatus int
 
 const (
-	peerRunning peerStatus = iota
+	peerBlocked peerStatus = iota
+	peerRunning
 	// peerFinished is ready after running during the attachment.
 	peerFinished
 	peerReady
@@ -100,7 +91,9 @@ const (
 
 func (p peer) status() peerStatus {
 	switch {
-	case p.Running:
+	case p.state == session.StateBlocked || p.state == session.StateError:
+		return peerBlocked
+	case p.state == session.StateWorking:
 		return peerRunning
 	case p.ran:
 		return peerFinished
@@ -115,17 +108,18 @@ func (p peer) status() peerStatus {
 type barColors struct {
 	// title styles the attached session's title.
 	bar, title, hint ansi.Style
-	// icons style each status's icon, and finished titles too.
+	// icons style each status's icon, and blocked and finished titles too.
 	icons map[peerStatus]ansi.Style
 }
 
-func newBarColors(background, text, hint, running, finished ansi.IndexedColor) barColors {
+func newBarColors(background, text, hint, blocked, running, finished ansi.IndexedColor) barColors {
 	bar := ansi.NewStyle().BackgroundColor(background).ForegroundColor(text)
 	return barColors{
 		bar:   bar,
 		title: bar.Bold(),
 		hint:  bar.ForegroundColor(hint),
 		icons: map[peerStatus]ansi.Style{
+			peerBlocked:  bar.ForegroundColor(blocked).Bold(),
 			peerRunning:  bar.ForegroundColor(running),
 			peerFinished: bar.ForegroundColor(finished).Bold(),
 			peerReady:    bar,
@@ -134,9 +128,9 @@ func newBarColors(background, text, hint, running, finished ansi.IndexedColor) b
 }
 
 var (
-	darkBar  = newBarColors(238, 252, 248, 220, 114)
-	lightBar = newBarColors(254, 235, 242, 130, 28)
-	icons    = map[peerStatus]string{peerRunning: "◑", peerFinished: "✓", peerReady: "●"}
+	darkBar  = newBarColors(238, 252, 248, 203, 220, 114)
+	lightBar = newBarColors(254, 235, 242, 160, 130, 28)
+	icons    = map[peerStatus]string{peerBlocked: "◆", peerRunning: "◑", peerFinished: "✓", peerReady: "●"}
 )
 
 // text returns the bar as styled text width cells wide: the attached
@@ -153,7 +147,7 @@ func (b *bar) text(width int) string {
 		}
 		st := p.status()
 		title := barStyle.Styled(p.Title)
-		if st == peerFinished {
+		if st == peerBlocked || st == peerFinished {
 			title = iconStyles[st].Styled(p.Title)
 		}
 		items = append(items, iconStyles[st].Styled(icons[st])+barStyle.Styled(" ")+title)
@@ -174,7 +168,7 @@ func (b *bar) text(width int) string {
 	right := hintStyle.Styled(strings.Join(hints, "  ") + " ")
 	if len(items) > 0 && ansi.StringWidth(left)+ansi.StringWidth(right)+1 > width {
 		var summary []string
-		for _, st := range []peerStatus{peerRunning, peerFinished, peerReady} {
+		for _, st := range []peerStatus{peerBlocked, peerRunning, peerFinished, peerReady} {
 			if counts[st] > 0 {
 				summary = append(summary, iconStyles[st].Styled(icons[st])+barStyle.Styled(" "+strconv.Itoa(counts[st])))
 			}

@@ -43,7 +43,8 @@ main.go
 | Session lifecycle (create, pause, resume, kill, push) | `internal/session/manager.go` | `internal/git/git.go` |
 | Session fields, persistence, locking | `internal/session/session.go`, `store.go` | `leader.go`, `lock_unix.go` |
 | Several Vineyards on one repository | Several Vineyards in `architecture.md` | `adopt` in `internal/tui/app.go` |
-| Running/ready detection, prompts | `internal/session/screen.go` | `applyStatus` in `internal/tui/app.go` |
+| Agent status: reports and the screen guess | `internal/vterm/status.go` | `applyStatus` in `internal/tui/app.go`; Status Detection in `architecture.md` |
+| Prompts on the screen (permission, trust) | `internal/session/screen.go` | `applyStatus` in `internal/tui/app.go` |
 | tmux commands | `internal/tmux/tmux.go` | `Terminal` in `internal/tui/backend.go` |
 | A session's multiplexer | `terminal` in `internal/session/manager.go` and `internal/tui/backend.go` | `multiplexers` in `main.go`; Multiplexers per Session in `architecture.md` |
 | Vineyard's server | `internal/vterm/daemon.go`, `client.go` | `vterm.go`, `attach.go`; Vineyard's Server in `architecture.md` |
@@ -115,8 +116,11 @@ scripts/drive              drives a development build in tmux, for debugging and
   shared state; the root model applies them when their message arrives.
 - Results are tagged with a session ID. A capture or diff for a session that is
   no longer the one shown must be dropped, never displayed.
-- A screen counts as "still" only after two equal fingerprints. Saved statuses
-  can be stale, so pending prompts and auto-yes depend on that, not on `Status`.
+- Vineyard's server is the one place that decides what a terminal's program
+  is doing; ask it (`Statuses`) instead of judging screens. Saved statuses can
+  be stale, so pending prompts depend on a fresh answer, not on `Status`.
+  Where the multiplexer keeps no statuses, a screen counts as "still" only
+  after two equal fingerprints.
 - Diffs never touch the worktree's index; the agent is working in it.
 - Killing a session keeps its branch whenever the branch has commits.
 - Git owns worktree paths and live branches. Never save a path in

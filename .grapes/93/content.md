@@ -9,11 +9,11 @@ Claude Code 2.1.333 writes `ESC ] 7501 ; ? ST` at startup. Once a terminal answe
 Changes:
 
 - **The server records reports.** `Server.Start` (`internal/vterm/vterm.go`) registers an OSC 7501 handler on the terminal's emulator. The probe is answered through the emulator's input pipe with herdr-core's reply, `ESC ] 7501 ; ?:states=idle,working,done,blocked,error:kinds=permission,question,auth ESC \`, so a program finds the same terminal in both. A report sets the terminal's status: its state word, `kind`, decoded `msg`, and the time. `state=clear` returns the terminal to the screen guess. Reports with an `id` are ignored: what Claude Code uses them for is not known yet.
-- **The server guesses for programs that do not report.** One sampler in the server, replacing `bar.sample`, fingerprints each non-reporting terminal's cached render (`terminal.render`) and calls it `working` while the fingerprint changes and `idle` once it has stayed equal for 600 ms (`stillFor`, moved from `internal/tui/app.go`).
-- **One call returns it.** `Service.Statuses` (planned, `internal/vterm/daemon.go`) returns every terminal's status: `State`, `Kind`, `Message`, `Reported`, `Since`. `protocol` rises to 8, as the invariant in `docs/README.md` demands for any change to the calls; `sameCallsSince` stays 1, because no existing call changes.
-- **The TUI asks for statuses.** `tui.Terminal` gains `Statuses`. The status poll calls it once per multiplexer instead of judging screens. `working` shows as running; `idle` and `done` as ready; `blocked` and `error` as the new `session.StatusBlocked`, with its own colour and list mark, and the report's message in the list row's hint where the row has room.
-- **Multiplexers without statuses keep today's guess.** tmux and servers of protocols before 8 return `session.ErrNoStatuses` (planned); for their sessions the TUI keeps fingerprinting captures as now. That code stays in one function, used only for them.
-- **The attached status bar reads the server's statuses** instead of sampling.
+- **The server guesses for programs that do not report.** One function in the server (`terminal.status`, `internal/vterm/status.go`), replacing the fingerprinting in `bar.sample`, calls a non-reporting terminal `working` if its screen changed less than 600 ms ago (`stillFor`) and `idle` after. It runs when a status is asked for, with no timer: a cached render (`terminal.render`) that differs from the one last looked at counts as changed when the program last wrote.
+- **One call returns it.** `Service.Statuses` (planned, `internal/vterm/daemon.go`) returns every terminal's status: `State`, `Kind`, `Message`, `Reported` (`session.TerminalStatus`). `protocol` rises to 8, as the invariant in `docs/README.md` demands for any change to the calls; `sameCallsSince` stays 1, because no existing call changes.
+- **The TUI asks for statuses.** `tui.Terminal` gains `Statuses`. The status poll calls it once per multiplexer instead of judging screens. `working` shows as running; `idle` and `done` as ready; `blocked` and `error` as the new `session.StatusBlocked`, with its own colour and list mark, and the report's message in place of the branch on the list row's branch line.
+- **Multiplexers without statuses keep today's guess.** tmux and servers of protocols before 8 return `session.ErrNoStatuses`; for their sessions the TUI keeps fingerprinting captures as now, in one branch of `applyStatus`.
+- **The attached status bar reads the server's statuses** instead of sampling, and shows blocked sessions (◆). `session.Peer.Running` goes: the bar no longer needs the status Vineyard last saw.
 
 Unchanged in this issue: pending prompts, auto-yes, and trust prompts still use `session.AwaitingPermission` and `AwaitingTrust`, and peer messages still use `awaitStill`. #92's stage 2 moves them. The screen is still captured for subagent rows.
 
@@ -25,17 +25,17 @@ Unchanged in this issue: pending prompts, auto-yes, and trust prompts still use 
 - `internal/session/session.go`: `Status` and `Active`. `internal/tui/common/theme.go`, `internal/tui/list/list.go`: status colours and marks. `sessions.go` prints the saved status, so `blocked` appears there too.
 - The emulator's parser ends OSC strings at `ESC \` or BEL; `vterm`'s `init` already keeps `0x9C` inside them.
 - Constraint: a session whose program is a shell (the `terminal` profile) may run Claude Code inside it. A Claude Code that crashes there writes no `state=clear`, so the terminal keeps its last report until the next one. Accepted here and noted in the docs; herdr-core clears it by watching the foreground process.
-- Not measured yet: what Claude Code reports at a permission prompt and at the workspace trust prompt. Measure both with `.grapes/92/tmp/probe.py` first and record the result as a `[FINDINGS]` comment; stage 2 depends on it.
+- What Claude Code reports at a permission prompt and at the workspace trust prompt was measured first with `.grapes/92/tmp/probe.py` and is in the comments as `[FINDINGS]`: both are `blocked` with `kind=permission`.
 
 ## Acceptance Criteria
-- [ ] A program that writes the probe on Vineyard's server reads back the reply above.
-- [ ] After a program reports `working`, `blocked` with a kind and message, and `done`, `Statuses` returns each in turn with `Reported` true; after `state=clear` it returns the screen guess.
-- [ ] A program that never reports is `working` while it prints and `idle` 600 ms after it stops.
-- [ ] A Claude Code session on Vineyard's server shows running while it works, ready when it finishes, and blocked, with the question, when it asks one. A resize of its pane while it is ready leaves it ready.
-- [ ] A session in tmux, and one on a protocol 7 server, show running and ready as before.
-- [ ] The attached status bar shows the same statuses as the list, and `bar.sample` is gone.
-- [ ] What Claude Code reports at a permission prompt and at the trust prompt is recorded in the comments.
-- [ ] `docs/architecture.md` (Status Detection, Vineyard's Server, the status table) and `docs/README.md` describe the new flow.
+- [x] A program that writes the probe on Vineyard's server reads back the reply above.
+- [x] After a program reports `working`, `blocked` with a kind and message, and `done`, `Statuses` returns each in turn with `Reported` true; after `state=clear` it returns the screen guess.
+- [x] A program that never reports is `working` while it prints and `idle` 600 ms after it stops.
+- [x] A Claude Code session on Vineyard's server shows running while it works, ready when it finishes, and blocked, with the question, when it asks one. A resize of its pane while it is ready leaves it ready.
+- [x] A session in tmux, and one on a protocol 7 server, show running and ready as before.
+- [x] The attached status bar shows the same statuses as the list, and `bar.sample` is gone.
+- [x] What Claude Code reports at a permission prompt and at the trust prompt is recorded in the comments.
+- [x] `docs/architecture.md` (Status Detection, Vineyard's Server, the status table) and `docs/README.md` describe the new flow.
 
 ## Verify
 Run from the repository root:

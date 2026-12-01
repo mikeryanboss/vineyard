@@ -311,6 +311,21 @@ func (c *Client) Wheel(name string, x, y, n int) (bool, error) {
 	return ok, err
 }
 
+// Statuses returns the status of every terminal of the server, by name: none
+// when no server runs. Servers before protocol 8 keep no statuses, and the
+// error is session.ErrNoStatuses.
+func (c *Client) Statuses() (map[string]session.TerminalStatus, error) {
+	var statuses map[string]session.TerminalStatus
+	err := c.call(false, "Statuses", struct{}{}, &statuses)
+	switch {
+	case noServer(err):
+		return nil, nil
+	case err != nil && strings.Contains(err.Error(), "can't find method"):
+		return nil, session.ErrNoStatuses
+	}
+	return statuses, err
+}
+
 // Kill hangs up the terminal, ending its program and the program's children.
 // A missing terminal is not an error.
 func (c *Client) Kill(name string) error {

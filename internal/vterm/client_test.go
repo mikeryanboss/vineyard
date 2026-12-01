@@ -2,6 +2,7 @@ package vterm
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -219,6 +220,9 @@ func TestInfoAndLogDescribeTheServer(t *testing.T) {
 	if info, err := c.Info(); info != nil || err != nil {
 		t.Fatalf("Info without a server = %+v, %v; want nil", info, err)
 	}
+	if statuses, err := c.Statuses(); len(statuses) != 0 || err != nil {
+		t.Fatalf("Statuses without a server = %+v, %v; want none", statuses, err)
+	}
 	t.Cleanup(func() { c.Close() })
 	startVia(t, c, "a", "sleep 30")
 	if err := c.Start("b", t.TempDir(), "echo boom; exit 3", 50, 12); err != nil {
@@ -227,6 +231,9 @@ func TestInfoAndLogDescribeTheServer(t *testing.T) {
 	info, err := c.Info()
 	if err != nil || info == nil || info.Protocol != protocol || info.PID == 0 {
 		t.Fatalf("Info = %+v, %v; want this protocol and a process", info, err)
+	}
+	if statuses, err := c.Statuses(); err != nil || statuses["a"].State == "" {
+		t.Errorf("Statuses = %+v, %v; want a state for a", statuses, err)
 	}
 	if !info.Listed || !slices.Contains(info.Terminals, "a") {
 		t.Errorf("terminals = %v, want a among them", info.Terminals)
@@ -332,7 +339,7 @@ func TestAttachThroughTheServer(t *testing.T) {
 	user.Close()
 	<-copied
 	screen := ansi.Strip(drawn.String())
-	for _, want := range []string{"typed", "● Peer session", "ctrl+g back  ctrl+\\ hide"} {
+	for _, want := range []string{"typed", " Peer session", "ctrl+g back  ctrl+\\ hide"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("attach did not draw %q: %q", want, screen)
 		}
@@ -391,6 +398,9 @@ func TestOlderClient(t *testing.T) {
 	}
 	if screen, err := older.Capture("a"); err != nil || screen != "older:a" {
 		t.Errorf("Capture after unhandled Wheel = %q, %v; want older:a", screen, err)
+	}
+	if _, err := older.Statuses(); !errors.Is(err, session.ErrNoStatuses) {
+		t.Errorf("Statuses on protocol 6 server: err = %v, want ErrNoStatuses", err)
 	}
 }
 

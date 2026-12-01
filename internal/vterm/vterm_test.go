@@ -13,7 +13,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/vt"
 	"github.com/creack/pty"
-	"github.com/mikeryanboss/vineyard/internal/session"
 )
 
 // start runs program on a new terminal of s and ends it with the test.
@@ -518,17 +517,6 @@ func TestCapture_CacheInvalidatedOnWriteAndResize(t *testing.T) {
 		t.Fatalf("cached capture differed:\n%q\nvs\n%q", second, first)
 	}
 
-	// Peer status bar sampling uses cached hash and detects idle vs changed.
-	b := newBar(true, "self", []session.Peer{{Terminal: "c", Title: "c", Running: true}}, nil, nil, true)
-	b.sample(s)
-	if !b.peers[0].Running {
-		t.Fatal("first bar sample should preserve Running")
-	}
-	b.sample(s)
-	if b.peers[0].Running {
-		t.Fatal("second identical bar sample should mark peer ready")
-	}
-
 	// Writing invalidates render and hash caches.
 	w, err := os.OpenFile(fifo, os.O_WRONLY, 0)
 	if err != nil {
@@ -537,10 +525,6 @@ func TestCapture_CacheInvalidatedOnWriteAndResize(t *testing.T) {
 	_, _ = w.WriteString("line-two\n")
 	w.Close()
 	waitFor(t, func() (string, error) { return s.Capture("c") }, "line-two")
-	b.sample(s)
-	if !b.peers[0].Running {
-		t.Fatal("bar sample after output write should mark peer running")
-	}
 
 	// Resizing invalidates render cache.
 	if err := s.Resize("c", 12, 10); err != nil {
