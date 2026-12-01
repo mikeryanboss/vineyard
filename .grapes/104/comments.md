@@ -1,0 +1,2 @@
+### 2026-12-01T16:30
+[VERIFY] `gofmt -l .` clean; `go vet ./...` exit 0. `go test -count=1 ./internal/vterm`: 6.4 s three times, from 7.1 s (`TestTextsWaitForAStillScreen` 1.56 s to 0.86 s, `TestPastesAndKeysReachTheProgram` 0.77 s to 0.57 s, `TestAttachStalledViewer` 1.04 s to 0.43 s). `go test -count=1 ./...`: 7.8 s and 9.0 s wall with a warm build cache; `internal/tui` (6.8 s) is now the slowest package. With an empty build cache the run takes 33 s, nearly all compiling. PASS.

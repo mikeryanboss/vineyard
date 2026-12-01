@@ -42,8 +42,9 @@ const (
 	// Vineyard's server waits as long (stillFor in internal/vterm).
 	stillFor = 600 * time.Millisecond
 	// quickChecks status checks, quickInterval apart, follow a detach. No
-	// check runs while the user is attached, so the list shows the statuses
-	// from before, and a second apart they would take seconds to catch up.
+	// check runs while a server that draws no frames has the user's
+	// terminal, so the list shows the statuses from before, and a second
+	// apart they would take seconds to catch up.
 	quickChecks   = 10
 	quickInterval = 100 * time.Millisecond
 	// diffInterval paces diff refreshes.

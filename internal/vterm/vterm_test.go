@@ -87,6 +87,7 @@ func TestCaptureHistoryReturnsScrollbackThenScreen(t *testing.T) {
 // The agent receives typed texts as bracketed pastes when it asked for
 // those, as Claude Code does, and keys as their escape sequences.
 func TestPastesAndKeysReachTheProgram(t *testing.T) {
+	fastTyping(t)
 	s := New()
 	start(t, s, "a", `printf '\033[?2004hready\n'; stty -echo; cat -v`)
 	waitFor(t, func() (string, error) { return s.Capture("a") }, "ready")
@@ -414,7 +415,7 @@ func TestParseMouse(t *testing.T) {
 // captured, and the attachment ends with errStalled soon after stallTimeout.
 func TestAttachStalledViewer(t *testing.T) {
 	old := stallTimeout
-	stallTimeout = time.Second
+	stallTimeout = 400 * time.Millisecond
 	t.Cleanup(func() { stallTimeout = old })
 	s := New()
 	// A new full screen every 10ms makes each frame large, so the frames fill

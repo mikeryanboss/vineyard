@@ -1,0 +1,6 @@
+title = "Remove the server's own attach code at the next protocol change"
+status = 'backlog'
+priority = 'low'
+labels = ['cleanup']
+created = 2026-12-01T15:30:00Z
+updated = 2026-12-01T15:31:00Z
