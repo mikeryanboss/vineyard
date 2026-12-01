@@ -1,6 +1,6 @@
 title = "Give each piece of Vineyard's state one owner"
-status = 'todo'
+status = 'done'
 priority = 'high'
 labels = ['architecture']
 created = 2026-12-01T08:29:00Z
-updated = 2026-12-01T14:21:00Z
+updated = 2026-12-01T14:35:00Z

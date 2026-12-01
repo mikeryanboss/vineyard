@@ -51,9 +51,15 @@ type fakeBackend struct {
 	recaps    map[string]recap.Recap // by session ID
 	attaches  int
 	attachCmd tea.ExecCommand
-	tools     []*exec.Cmd // diff tools built
-	opened    [][2]int    // position and total of each subagent opened
-	openErr   error
+	// draws makes the server draw frames of screen, with mouse reporting
+	// mouse, until frameErr; inputs are what the TUI passed to it.
+	draws    bool
+	mouse    session.MouseReporting
+	frameErr error
+	inputs   []session.Input
+	tools    []*exec.Cmd // diff tools built
+	opened   [][2]int    // position and total of each subagent opened
+	openErr  error
 	// conversation is what every Claude session's transcripts say, and
 	// events each subagent's transcript, by ID.
 	conversation  subagent.Conversation
@@ -151,6 +157,28 @@ func (f *fakeBackend) Wheel(s session.Session, x, y, n int) (bool, error) {
 	f.screen = fmt.Sprintf("agent wheel n=%d at %d,%d", n, x, y)
 	return true, nil
 }
+
+// Frame draws frames of screen only when draws is set: otherwise the TUI
+// hands the user's terminal over (AttachCommand).
+func (f *fakeBackend) Frame(s session.Session, shell bool) (session.Frame, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.draws {
+		return session.Frame{}, session.ErrNoFrames
+	}
+	if f.frameErr != nil {
+		return session.Frame{}, f.frameErr
+	}
+	return session.Frame{Screen: f.screen, Mouse: f.mouse}, nil
+}
+
+func (f *fakeBackend) Input(s session.Session, shell bool, events []session.Input) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inputs = append(f.inputs, events...)
+	return nil
+}
+
 func (f *fakeBackend) AttachCommand(s session.Session, how session.Attachment) tea.ExecCommand {
 	f.mu.Lock()
 	defer f.mu.Unlock()

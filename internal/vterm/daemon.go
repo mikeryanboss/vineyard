@@ -420,6 +420,11 @@ type StartArgs struct {
 
 type SendArgs struct{ Name, Text string }
 
+type InputArgs struct {
+	Name   string
+	Events []session.Input
+}
+
 type AutoYesArgs struct {
 	Name string
 	On   bool
@@ -489,6 +494,17 @@ func (s *Service) Send(args SendArgs, typed *bool) error {
 	case <-time.After(sendWait):
 	}
 	return nil
+}
+
+// Frame returns what a Vineyard needs to draw a terminal it is attached to.
+func (s *Service) Frame(name string, reply *session.Frame) (err error) {
+	*reply, err = s.d.terminals.Frame(name)
+	return err
+}
+
+// Input passes what the user did in an attached Vineyard to a terminal.
+func (s *Service) Input(args InputArgs, _ *struct{}) error {
+	return s.d.terminals.Input(args.Name, args.Events)
 }
 
 func (s *Service) SetAutoYes(args AutoYesArgs, _ *struct{}) error {

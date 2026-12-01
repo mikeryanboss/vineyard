@@ -30,6 +30,7 @@ import (
 	"github.com/mikeryanboss/vineyard/internal/recap"
 	"github.com/mikeryanboss/vineyard/internal/session"
 	"github.com/mikeryanboss/vineyard/internal/subagent"
+	"github.com/mikeryanboss/vineyard/internal/tui/attached"
 	"github.com/mikeryanboss/vineyard/internal/tui/common"
 	"github.com/mikeryanboss/vineyard/internal/tui/dialog"
 	"github.com/mikeryanboss/vineyard/internal/tui/diffview"
@@ -199,6 +200,30 @@ type (
 		err   error
 		shell bool
 	}
+	// attachReadyMsg brings the first frame of a terminal to attach to, and
+	// attachExecMsg says its server draws none, so it gets the user's
+	// terminal.
+	attachReadyMsg struct {
+		session session.Session
+		shell   bool
+		frame   session.Frame
+		err     error
+	}
+	attachExecMsg struct {
+		session session.Session
+		shell   bool
+	}
+	frameTickMsg struct{ id string }
+	frameMsg     struct {
+		id    string
+		frame session.Frame
+		err   error
+	}
+	attachedHistoryMsg struct {
+		id      string
+		history string
+		err     error
+	}
 	// subagentOpenedMsg reports that a session shows a subagent's view, ready
 	// to attach to, or why it does not.
 	subagentOpenedMsg struct {
@@ -284,6 +309,13 @@ type Model struct {
 	theme   common.Theme
 	width   int
 	height  int
+	// attached is the terminal the user is attached to, while isAttached is
+	// set; the TUI draws it and inputs passes what the user does there to
+	// it, in order. ran marks the sessions seen running meanwhile.
+	attached   attached.Model
+	isAttached bool
+	inputs     chan<- []session.Input
+	ran        map[string]bool
 	// unicodeCore reports that the terminal supports DEC mode 2027 (Unicode
 	// grapheme width); Bubble Tea resets it on ReleaseTerminal and does not
 	// re-enable it on RestoreTerminal.
@@ -1090,10 +1122,20 @@ func (m Model) openSubagent(s session.Session, a subagent.Agent) (tea.Model, tea
 // Update handles a message.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	defer logPanic()
+	if m.isAttached {
+		if next, cmd, ok := m.updateAttached(msg); ok {
+			return next, cmd
+		}
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.resizeLayout()
+		if m.isAttached {
+			m.attached = m.attached.SetSize(m.width, m.height)
+			next, cmd := m.updateGrapes(msg)
+			return next, tea.Batch(cmd, next.resizeAttachedCmd())
+		}
 		if id := m.startIssue; id != 0 {
 			m.startIssue = 0
 			next, cmd := m.updateGrapes(msg)
@@ -1104,6 +1146,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.BackgroundColorMsg:
 		m.theme = common.NewTheme(msg.IsDark())
+		m.attached = m.attached.SetTheme(m.theme)
 		m.applyTheme()
 		m.refreshRecap()
 		m.refreshTranscript()
@@ -1209,7 +1252,76 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case statusMsg:
 		m.statusInFlight = false
-		return m.applyStatus(msg)
+		next, cmd := m.applyStatus(msg)
+		if nm := next.(Model); nm.isAttached {
+			for _, s := range nm.sessions {
+				if s.Status == session.StatusRunning {
+					nm.ran[s.ID] = true
+				}
+			}
+			next = nm
+		}
+		return next, cmd
+
+	case attachExecMsg:
+		id, shell := msg.session.ID, msg.shell
+		var command tea.ExecCommand
+		if shell {
+			command = m.backend.ShellAttachCommand(msg.session, m.attachment(msg.session, shell))
+		} else {
+			command = m.backend.AttachCommand(msg.session, m.attachment(msg.session, shell))
+		}
+		return m, tea.Exec(command, func(err error) tea.Msg {
+			return attachDoneMsg{id: id, err: err, shell: shell}
+		})
+
+	case attachReadyMsg:
+		if msg.err != nil {
+			return m, m.setError(fmt.Errorf("attach: %w", msg.err))
+		}
+		s := msg.session
+		m.attached = attached.New(m.theme, s.ID, s.Title, msg.shell, m.opts.Config.StatusBar, m.width, m.height).SetFrame(msg.frame)
+		m.isAttached = true
+		m.ran = map[string]bool{}
+		inputs := make(chan []session.Input, 256)
+		m.inputs = inputs
+		backend, shell := m.backend, msg.shell
+		go func() {
+			for events := range inputs {
+				if err := backend.Input(s, shell, events); err != nil {
+					log.Printf("passing input to %s: %v", s.Title, err)
+				}
+			}
+		}()
+		return m, tea.Batch(m.resizeAttachedCmd(), m.frameTick())
+
+	case frameTickMsg:
+		if !m.isAttached || msg.id != m.attached.ID {
+			return m, nil
+		}
+		return m, m.frameCmd()
+
+	case frameMsg:
+		if !m.isAttached || msg.id != m.attached.ID {
+			return m, nil
+		}
+		if msg.err != nil {
+			// The program ended, or its server: the attachment is over.
+			log.Printf("attached terminal of %s: %v", m.attached.ID, msg.err)
+			return m.detach()
+		}
+		m.attached = m.attached.SetFrame(msg.frame)
+		return m, m.frameTick()
+
+	case attachedHistoryMsg:
+		if !m.isAttached || msg.id != m.attached.ID {
+			return m, nil
+		}
+		if msg.err != nil {
+			return m, m.setError(fmt.Errorf("reading the scrollback: %w", msg.err))
+		}
+		m.attached = m.attached.SetScrollback(msg.history)
+		return m, nil
 
 	case diffTickMsg:
 		next := tick(diffInterval, func(time.Time) tea.Msg { return diffTickMsg{} })
@@ -1276,10 +1388,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		write := m.writeCmd(func(b Backend) error { return b.Add(started) })
 		cmds := []tea.Cmd{write, m.refreshShown()}
 		if msg.attach {
-			id := started.ID
-			cmds = append(cmds, tea.Exec(m.backend.AttachCommand(started, m.attachment(started, false)), func(err error) tea.Msg {
-				return attachDoneMsg{id: id, err: err}
-			}))
+			cmds = append(cmds, m.attachCmd(started, false))
 		}
 		return m, tea.Batch(cmds...)
 
@@ -1347,10 +1456,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			return m, m.setError(msg.err)
 		}
-		id := msg.session.ID
-		return m, tea.Exec(m.backend.ShellAttachCommand(msg.session, m.attachment(msg.session, true)), func(err error) tea.Msg {
-			return attachDoneMsg{id: id, err: err, shell: true}
-		})
+		return m, m.attachCmd(msg.session, true)
 
 	case attachDoneMsg:
 		// The window followed the attached client's size; restore the preview size.
@@ -1381,10 +1487,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil // killed or stopped while its subagent opened
 		}
 		m.status = ""
-		id := msg.id
-		return m, tea.Exec(m.backend.AttachCommand(m.sessions[i], m.attachment(m.sessions[i], false)), func(err error) tea.Msg {
-			return attachDoneMsg{id: id, err: err}
-		})
+		return m, m.attachCmd(m.sessions[i], false)
 
 	case diffToolMsg:
 		if s, ok := m.selected(); !ok || s.ID != msg.id || m.tab != tabDiff {
@@ -2525,10 +2628,7 @@ func (m Model) attach() (tea.Model, tea.Cmd) {
 	if a, ok := m.list.SelectedSubagent(); ok {
 		return m.openSubagent(s, a)
 	}
-	id := s.ID
-	return m, tea.Exec(m.backend.AttachCommand(s, m.attachment(s, false)), func(err error) tea.Msg {
-		return attachDoneMsg{id: id, err: err}
-	})
+	return m, m.attachCmd(s, false)
 }
 
 // attachment says how to attach to s's agent, or its shell: with the
@@ -2549,6 +2649,149 @@ func (m Model) attachment(s session.Session, shell bool) session.Attachment {
 		}
 	}
 	return how
+}
+
+// frameInterval is how often the TUI asks for a frame of the terminal the
+// user is attached to: 30 times a second.
+const frameInterval = 33 * time.Millisecond
+
+// attachCmd attaches to s's agent, or its shell: the TUI draws its terminal,
+// full size, unless its server draws no frames, which then gets the user's
+// terminal (attachExecMsg).
+func (m Model) attachCmd(s session.Session, shell bool) tea.Cmd {
+	backend := m.backend
+	return func() tea.Msg {
+		f, err := backend.Frame(s, shell)
+		if errors.Is(err, session.ErrNoFrames) {
+			return attachExecMsg{session: s, shell: shell}
+		}
+		return attachReadyMsg{session: s, shell: shell, frame: f, err: err}
+	}
+}
+
+// resizeAttachedCmd gives the attached terminal the user's screen but for
+// the status line.
+func (m Model) resizeAttachedCmd() tea.Cmd {
+	i := m.find(m.attached.ID)
+	if i < 0 {
+		return nil
+	}
+	backend, s, shell := m.backend, m.sessions[i], m.attached.Shell
+	w, h := m.attached.Width(), m.attached.Rows()
+	return func() tea.Msg {
+		var err error
+		if shell {
+			err = backend.ResizeShell(s, w, h)
+		} else {
+			err = backend.Resize(s, w, h)
+		}
+		if err != nil {
+			log.Printf("resizing the attached terminal of %s: %v", s.Title, err)
+		}
+		return nil
+	}
+}
+
+// frameTick schedules the next frame of the attached terminal.
+func (m Model) frameTick() tea.Cmd {
+	id := m.attached.ID
+	return tick(frameInterval, func(time.Time) tea.Msg { return frameTickMsg{id: id} })
+}
+
+// frameCmd asks for a frame of the attached terminal.
+func (m Model) frameCmd() tea.Cmd {
+	i := m.find(m.attached.ID)
+	if i < 0 {
+		return nil
+	}
+	backend, s, shell := m.backend, m.sessions[i], m.attached.Shell
+	return func() tea.Msg {
+		f, err := backend.Frame(s, shell)
+		return frameMsg{id: s.ID, frame: f, err: err}
+	}
+}
+
+// detach ends the attachment, as the end of an attachment that had the
+// user's terminal does.
+func (m Model) detach() (tea.Model, tea.Cmd) {
+	m.isAttached = false
+	close(m.inputs)
+	m.inputs = nil
+	id, shell := m.attached.ID, m.attached.Shell
+	return m, func() tea.Msg { return attachDoneMsg{id: id, shell: shell} }
+}
+
+// updateAttached handles what the user does while attached: the detach and
+// status line keys, and everything else for the terminal's program, but for
+// the wheel over a program that takes no mouse, which scrolls its
+// scrollback. It reports whether it handled msg.
+func (m Model) updateAttached(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
+	keys := common.Keys.Global
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		switch {
+		case key.Matches(msg, keys.Detach):
+			next, cmd := m.detach()
+			return next, cmd, true
+		case key.Matches(msg, keys.StatusBar):
+			m.attached = m.attached.ToggleBar()
+			return m, m.resizeAttachedCmd(), true
+		}
+		m.attached = m.attached.ExitScroll()
+	case tea.MouseWheelMsg:
+		switch {
+		case m.attached.Scrolling():
+			m.attached = m.attached.Scroll(msg)
+			return m, nil, true
+		case m.attached.Frame().Mouse == session.MouseOff:
+			if msg.Button != tea.MouseWheelUp {
+				return m, nil, true
+			}
+			return m, m.attachedHistoryCmd(), true
+		}
+	case tea.MouseMsg, tea.PasteMsg, tea.FocusMsg, tea.BlurMsg:
+	default:
+		return m, nil, false
+	}
+	if events := m.attached.Inputs(msg); len(events) > 0 {
+		m.inputs <- events
+	}
+	return m, nil, true
+}
+
+// attachedHistoryLines is how much scrollback the attached terminal shows.
+const attachedHistoryLines = 5000
+
+// attachedHistoryCmd reads the attached terminal's scrollback.
+func (m Model) attachedHistoryCmd() tea.Cmd {
+	i := m.find(m.attached.ID)
+	if i < 0 {
+		return nil
+	}
+	backend, s, shell := m.backend, m.sessions[i], m.attached.Shell
+	return func() tea.Msg {
+		var history string
+		var err error
+		if shell {
+			history, err = backend.CaptureShellHistory(s, attachedHistoryLines)
+		} else {
+			history, err = backend.CaptureHistory(s, attachedHistoryLines)
+		}
+		return attachedHistoryMsg{id: s.ID, history: history, err: err}
+	}
+}
+
+// attachedPeers returns the sessions the attached terminal's status line
+// lists: the active ones but the one attached to, unless its shell is.
+func (m Model) attachedPeers() []attached.Peer {
+	var peers []attached.Peer
+	for _, p := range m.sessions {
+		if (p.ID == m.attached.ID && !m.attached.Shell) || !p.Status.Active() {
+			continue
+		}
+		peers = append(peers, attached.Peer{Title: p.Title, Status: p.Status, Finished: m.ran[p.ID] && p.Status == session.StatusReady})
+	}
+	return peers
 }
 
 // handleMouse handles clicks, drags, and the wheel. A double click on the
@@ -2759,6 +3002,13 @@ func (m Model) View() tea.View {
 	case m.width < minWidth || m.height < minHeight:
 		content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
 			m.theme.StyleSubtitle.Render(fmt.Sprintf("Vineyard needs at least %d×%d cells.", minWidth, minHeight)))
+	case m.isAttached:
+		v := tea.NewView(m.attached.View(m.attachedPeers(), common.Keys.Global.Detach.Keys(), common.Keys.Global.StatusBar.Keys()))
+		v.AltScreen = true
+		v.Cursor = m.attached.Cursor()
+		v.MouseMode = m.attached.MouseMode()
+		v.ReportFocus = m.attached.Frame().Focus
+		return v
 	default:
 		content = m.render()
 	}

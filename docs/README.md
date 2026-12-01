@@ -48,7 +48,8 @@ main.go
 | A server updating to a newer executable, keeping its agents | `internal/vterm/handover.go` | `Client.newer` in `internal/vterm/client.go`; Handing over in `architecture.md` |
 | The server a session runs on | `terminal` in `internal/session/manager.go` and `internal/tui/backend.go` | `vineyards.go`; Protocols side by side in `architecture.md` |
 | Vineyard's server | `internal/vterm/daemon.go`, `client.go` | `vterm.go`, `attach.go`; Vineyard's Server in `architecture.md` |
-| Status bar of an attached terminal | `internal/vterm/bar.go`, `attach.go` | `attachment` in `internal/tui/app.go` |
+| Attaching: the terminal drawn by the TUI, its status line, input | `internal/tui/attached/`, `updateAttached` in `internal/tui/app.go` | `internal/vterm/input.go`; Attached in the TUI in `architecture.md` |
+| Attaching through the server, for servers without frames | `internal/vterm/attach.go`, `bar.go` | `attachment` in `internal/tui/app.go` |
 | Servers of several protocols, after an update | `vineyards.go` | Protocols side by side in `architecture.md` |
 | Diff collection | `internal/git/diff.go` | |
 | Diff parsing, changed-word ranges | `internal/diff/diff.go` | |
@@ -93,6 +94,7 @@ internal/tui/app.go        root Bubble Tea model
 internal/tui/backend.go    the root model's seam to the server, git, and storage
 internal/tui/list/         session list view
 internal/tui/preview/      terminal mirror view
+internal/tui/attached/     the terminal the user is attached to, drawn full size, and its status line
 internal/tui/diffview/     diff view
 internal/tui/recapview/    collapsible recap pane view
 internal/tui/textview/     scrollable text pane of the issue and subagent transcript tabs

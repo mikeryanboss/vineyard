@@ -35,3 +35,6 @@
 
 ### 2026-12-01T15:24
 [PROGRESS] #100 done: the TUI can draw an attached terminal and pass input on; filed #102 to build it. Every stage has its issue; open: #102.
+
+### 2026-12-01T15:37
+[PROGRESS] #102 done: the TUI draws the attached terminal and stays live. Every stage of this issue is done; the server's own attach code goes with the next protocol change.

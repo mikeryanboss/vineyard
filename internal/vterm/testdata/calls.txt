@@ -7,7 +7,9 @@ call Capture(string) *string
 call CaptureHistory(vterm.HistoryArgs) *string
 call Created(string) *time.Time
 call Exists(string) *bool
+call Frame(string) *session.Frame
 call HandOver(vterm.HandOverArgs) *struct {}
+call Input(vterm.InputArgs) *struct {}
 call Kill(string) *struct {}
 call List(struct {}) *[]string
 call Resize(vterm.ResizeArgs) *struct {}
@@ -18,6 +20,23 @@ call Start(vterm.StartArgs) *struct {}
 call Statuses(struct {}) *map[string]session.TerminalStatus
 call Version(struct {}) *vterm.VersionReply
 call Wheel(vterm.WheelArgs) *bool
+type session.Frame field CursorHidden bool
+type session.Frame field CursorX int
+type session.Frame field CursorY int
+type session.Frame field Focus bool
+type session.Frame field Mouse session.MouseReporting (int)
+type session.Frame field Screen string
+type session.Input field BaseCode int32
+type session.Input field Button int
+type session.Input field Code int32
+type session.Input field Kind session.InputKind (string)
+type session.Input field Mod int
+type session.Input field Paste string
+type session.Input field Repeat bool
+type session.Input field ShiftedCode int32
+type session.Input field Text string
+type session.Input field X int
+type session.Input field Y int
 type session.Peer field Terminal string
 type session.Peer field Title string
 type session.TerminalStatus field Kind string
@@ -42,6 +61,8 @@ type vterm.AutoYesArgs field On bool
 type vterm.HandOverArgs field Command []string
 type vterm.HistoryArgs field Lines int
 type vterm.HistoryArgs field Name string
+type vterm.InputArgs field Events []session.Input
+type vterm.InputArgs field Name string
 type vterm.KeysArgs field Keys []string
 type vterm.KeysArgs field Name string
 type vterm.ResizeArgs field Height int

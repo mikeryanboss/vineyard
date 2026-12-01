@@ -162,6 +162,12 @@ func (o olderVineyard) Resize(name string, _, _ int) error      { return o.fail(
 func (o olderVineyard) SendKeys(name string, _ ...string) error { return o.fail(name) }
 func (o olderVineyard) Send(name, _ string) (bool, error)       { return false, o.fail(name) }
 func (o olderVineyard) SetAutoYes(name string, _ bool) error    { return o.fail(name) }
+
+// Frame says the server draws no frames, so Vineyard attaches through it.
+func (o olderVineyard) Frame(string) (session.Frame, error) {
+	return session.Frame{}, session.ErrNoFrames
+}
+func (o olderVineyard) Input(name string, _ []session.Input) error { return o.fail(name) }
 func (o olderVineyard) Wheel(name string, _, _, _ int) (bool, error) {
 	return false, o.fail(name)
 }

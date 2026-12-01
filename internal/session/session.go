@@ -88,6 +88,70 @@ var ErrNoStatuses = errors.New("this server keeps no terminal statuses")
 // on its own: Vineyard's servers before protocol 9.
 var ErrNoTyping = errors.New("this agent runs on an older Vineyard server, which takes no messages and answers no prompts; restart the session to move it")
 
+// ErrNoFrames is the error of a server that draws no frames for a Vineyard to
+// show: Vineyard's servers before HandOver, whose terminals Vineyard attaches
+// to by handing them the user's terminal.
+var ErrNoFrames = errors.New("this server draws no frames")
+
+// Frame is what a Vineyard needs to draw a terminal it is attached to.
+type Frame struct {
+	// Screen is the visible screen, with colours as escape sequences.
+	Screen string
+	// CursorX and CursorY place the cursor, unless CursorHidden.
+	CursorX, CursorY int
+	CursorHidden     bool
+	// Mouse is the mouse reporting the program asked for.
+	Mouse MouseReporting
+	// Focus is set when the program asked to be told of focus changes.
+	Focus bool
+}
+
+// MouseReporting is how much of the mouse a program asked to hear of.
+type MouseReporting int
+
+const (
+	MouseOff MouseReporting = iota
+	// MouseButtons reports presses, releases, and wheels, and with
+	// MouseDrags motion while a button is down.
+	MouseButtons
+	MouseDrags
+	// MouseMotion reports all motion too.
+	MouseMotion
+)
+
+// InputKind is what an Input carries.
+type InputKind string
+
+const (
+	InputKey     InputKind = "key"
+	InputPaste   InputKind = "paste"
+	InputPress   InputKind = "press"
+	InputRelease InputKind = "release"
+	InputMotion  InputKind = "motion"
+	InputWheel   InputKind = "wheel"
+	InputFocus   InputKind = "focus"
+	InputBlur    InputKind = "blur"
+)
+
+// Input is one thing the user did in a terminal a Vineyard is attached to.
+// The server encodes it as the program asked: keys in its cursor key mode,
+// pastes bracketed, the mouse in its encoding.
+type Input struct {
+	Kind InputKind
+	// Text, Code, ShiftedCode, BaseCode, Repeat, and Mod describe a key, as
+	// ultraviolet's Key does.
+	Text                        string
+	Code, ShiftedCode, BaseCode rune
+	Repeat                      bool
+	// Mod are a key's or the mouse's modifiers, as ultraviolet's KeyMod.
+	Mod int
+	// Paste is a paste's text.
+	Paste string
+	// X and Y place the mouse, 0-based; Button is ultraviolet's
+	// MouseButton.
+	X, Y, Button int
+}
+
 // Typing is what the server types into a new terminal's program on its own.
 type Typing struct {
 	// Prompt is typed once the program is first ready for input.
