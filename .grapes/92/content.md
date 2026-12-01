@@ -85,7 +85,7 @@ herdr-app, read at commit `256acfa`; paths are in `src/`. It is a native desktop
 2. **The server types into agents**: one queue per terminal for pending prompts, peer messages, and auto-yes answers, delivered when the status allows it, also with no TUI open and while attached. As herdr-core does, it waits while a human has an unfinished draft, counts turns so that a "done" after the prompt is told from a stale one, and confirms that the program started working. Should settle #24. (#96)
 3. **One package per agent**: launch, resume, prompts, transcripts, subagents, and whether it reports status, behind one interface. Independent of the other stages. (#97)
 4. **An update keeps agents on one server.** First, calls only get added, a test checks it, and `Version` lists what the server can do, so most updates need no new server. Then the server hands its terminals to its successor. (#98 for the first half; research #99 chose the server replacing itself with `exec` and replaying recent output, to be built in #101)
-5. **The TUI keeps the screen while attached**: it draws the agent's terminal itself, full size, from the server. (research #100. The open risk is input: Bubble Tea parses keys, and re-encoding them for the program may lose some. The spike must show Claude Code fully usable, or this stage is dropped.)
+5. **The TUI keeps the screen while attached**: it draws the agent's terminal itself, full size, from the server. (research #100 found it works; built in #102. The open risk is input: Bubble Tea parses keys, and re-encoding them for the program may lose some. The spike must show Claude Code fully usable, or this stage is dropped.)
 
 Stages 1, 2, 3, and 5 move work out of `internal/tui/app.go`, but herdr-app shows that a root file stays large unless it is split on purpose. Splitting what remains into files by concern (status, mouse, issues, subagents, rendering) is one small issue after stage 2, not before: the pieces that leave need no splitting.
 
@@ -108,7 +108,7 @@ tmux is removed in #94, after stage 1. Stages 2 to 5 are filed once #93 has land
 - [x] The tmux decision is recorded here as a `[DECISION]` comment.
 - [x] #94 is done: tmux is removed.
 - [x] Stages 2 and 3 are filed as sub-issues, with #24 linked or folded into stage 2, and done.
-- [ ] Stages 4 and 5 are filed as research sub-issues and their outcomes recorded.
+- [x] Stages 4 and 5 are filed as research sub-issues and their outcomes recorded.
 
 ## Verify
 Run from the repository root:
