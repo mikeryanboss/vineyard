@@ -71,13 +71,11 @@ const (
 )
 
 // seenScreen is a session's screen fingerprint and when a status check first
-// saw it, along with the parsed screen predicates for that hash.
+// saw it, along with Claude Code's list of subagents on that screen.
 type seenScreen struct {
-	hash       uint64
-	since      time.Time
-	permission bool
-	trust      bool
-	subagents  subagent.List
+	hash      uint64
+	since     time.Time
+	subagents subagent.List
 }
 
 type focus int
@@ -112,11 +110,9 @@ type (
 		shell bool
 	}
 	screenStatus struct {
-		id         string
-		hash       uint64
-		permission bool
-		trust      bool
-		gone       bool
+		id   string
+		hash uint64
+		gone bool
 		// status is what the session's server says its agent is doing,
 		// when known is set; otherwise the screen's fingerprints decide.
 		status session.TerminalStatus
@@ -134,7 +130,8 @@ type (
 		results []screenStatus
 		// at is when the screens were captured.
 		at time.Time
-		// lead reports whether this process leads, and so types into agents.
+		// lead reports whether this process leads, and so saves the
+		// conversation each agent is in.
 		lead bool
 		err  error
 	}
@@ -224,10 +221,7 @@ type (
 		err      error
 		shell    bool
 	}
-	promptSentMsg struct {
-		id  string
-		err error
-	}
+	autoYesSetMsg  struct{ err error }
 	configSavedMsg struct {
 		config config.Config
 		err    error
@@ -908,15 +902,9 @@ func (m Model) statusCmd() tea.Cmd {
 					st := screenStatus{id: s.ID, hash: hash}
 					st.status, st.known = statuses[s.ID]
 					if prev, ok := hashes[s.ID]; ok && prev.hash == hash {
-						st.permission = prev.permission
-						st.trust = prev.trust
 						st.subagents = prev.subagents
-					} else {
-						st.permission = session.AwaitingPermission(s.Program, screen)
-						st.trust = session.AwaitingTrust(screen)
-						if subagents && session.ProgramName(s.Program) == "claude" {
-							st.subagents, _ = subagent.Parse(screen)
-						}
+					} else if subagents && session.ProgramName(s.Program) == "claude" {
+						st.subagents, _ = subagent.Parse(screen)
 					}
 					switch session.ProgramName(s.Program) {
 					case "claude":
@@ -1066,18 +1054,6 @@ func (m Model) startCmd(s session.Session, attach bool) tea.Cmd {
 	}
 }
 
-func (m Model) promptCmd(s session.Session, prompt string) tea.Cmd {
-	backend := m.backend
-	return func() tea.Msg {
-		if err := backend.Paste(s, prompt); err != nil {
-			return promptSentMsg{id: s.ID, err: err}
-		}
-		// Give the agent a moment to take in the paste before submitting it.
-		time.Sleep(150 * time.Millisecond)
-		return promptSentMsg{id: s.ID, err: backend.SendEnter(s)}
-	}
-}
-
 // shownSubagent returns the ID of the subagent whose view the session with
 // id shows in place of its conversation, or "" when it shows the
 // conversation or Claude Code's list cannot be read.
@@ -1112,14 +1088,6 @@ func (m Model) openSubagent(s session.Session, a subagent.Agent) (tea.Model, tea
 	return m, tea.Batch(m.setStatus("Opening the subagent…", false), func() tea.Msg {
 		return subagentOpenedMsg{id: s.ID, err: backend.OpenSubagent(s, position, l.Len())}
 	})
-}
-
-func (m Model) enterCmd(s session.Session) tea.Cmd {
-	backend := m.backend
-	return func() tea.Msg {
-		_ = backend.SendEnter(s)
-		return nil
-	}
 }
 
 // --- Update ---
@@ -1476,9 +1444,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case promptSentMsg:
+	case autoYesSetMsg:
 		if msg.err != nil {
-			return m, m.setError(fmt.Errorf("sending prompt: %w", msg.err))
+			return m, m.setError(fmt.Errorf("setting auto-yes: %w", msg.err))
 		}
 		return m, nil
 
@@ -2021,8 +1989,8 @@ func (m *Model) seeSubagents(id string, seen subagent.List) {
 
 // applyStatus updates each session's status from what its server says its
 // agent is doing, or from fresh screen fingerprints when the server keeps no
-// statuses. If this process leads, it also answers prompts for
-// auto-yes sessions and delivers pending prompts.
+// statuses. If this process leads, it also saves the conversation each agent
+// is in.
 func (m Model) applyStatus(msg statusMsg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	if msg.err != nil {
@@ -2058,29 +2026,17 @@ func (m Model) applyStatus(msg statusMsg) (tea.Model, tea.Cmd) {
 		previous, seen := m.hashes[s.ID]
 		same := seen && previous.hash == r.hash
 		if !same {
-			m.hashes[s.ID] = seenScreen{
-				hash:       r.hash,
-				since:      msg.at,
-				permission: r.permission,
-				trust:      r.trust,
-				subagents:  r.subagents,
-			}
+			m.hashes[s.ID] = seenScreen{hash: r.hash, since: msg.at, subagents: r.subagents}
 		}
-		// still is set when the agent waits for input.
-		var still bool
 		if r.known {
 			s.Status = r.status.Status()
-			still = s.Status == session.StatusReady
-		} else {
+		} else if seen && !same {
+			s.Status = session.StatusRunning
+		} else if same && msg.at.Sub(previous.since) >= stillFor {
 			// Only a screen seen unchanged for stillFor proves the agent is
-			// waiting. The saved status may be stale, for example right after
-			// a restart.
-			still = same && msg.at.Sub(previous.since) >= stillFor
-			if seen && !same {
-				s.Status = session.StatusRunning
-			} else if still {
-				s.Status = session.StatusReady
-			}
+			// waiting. The saved status may be stale, for example right
+			// after a restart.
+			s.Status = session.StatusReady
 		}
 		if s.Status == session.StatusBlocked {
 			m.messages[s.ID] = r.status.Message
@@ -2088,32 +2044,13 @@ func (m Model) applyStatus(msg statusMsg) (tea.Model, tea.Cmd) {
 			delete(m.messages, s.ID)
 		}
 
-		save := false
-		switch {
-		case !msg.lead:
-		case r.permission && s.AutoYes:
-			cmds = append(cmds, m.enterCmd(s))
-		case still && s.PendingPrompt != "" && r.trust:
-			if s.AutoYes {
-				cmds = append(cmds, m.enterCmd(s))
-			} else {
-				cmds = append(cmds, m.setStatus(s.Title+" is asking whether to trust its worktree. Attach to answer; the prompt is sent after.", false))
-			}
-		case still && s.PendingPrompt != "":
-			cmds = append(cmds, m.promptCmd(s, s.PendingPrompt))
-			s.PendingPrompt = ""
-			save = true
-		}
 		// Resume continues the conversation the agent is in. Only the leader
 		// saves it, so that several Vineyards do not write it at once.
 		if id := r.conversation.ID; msg.lead && id != "" && id != s.Conversation {
 			s.Conversation = id
-			save = true
-		}
-		m.sessions[i] = s
-		if save {
 			changed = append(changed, s)
 		}
+		m.sessions[i] = s
 	}
 	m.syncList()
 	if len(changed) > 0 {
@@ -2377,7 +2314,13 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			state = "on"
 		}
 		write := m.replaceCmd(s)
-		return m, tea.Batch(write, m.setStatus("Auto-yes "+state+" for "+s.Title+".", false))
+		cmds := []tea.Cmd{write, m.setStatus("Auto-yes "+state+" for "+s.Title+".", false)}
+		if s.Status.Active() {
+			// The server answers the agent's prompts.
+			backend, on := m.backend, s.AutoYes
+			cmds = append(cmds, func() tea.Msg { return autoYesSetMsg{err: backend.SetAutoYes(s, on)} })
+		}
+		return m, tea.Batch(cmds...)
 	case key.Matches(msg, keys.Rename):
 		d, cmd := dialog.NewRename(m.theme, s.ID, s.Title, min(70, m.width-4))
 		m.dialog = d

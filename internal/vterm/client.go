@@ -245,10 +245,35 @@ func (c *Client) callTerminal(name, method string, args, reply any) error {
 }
 
 // Start runs program in dir on a new terminal of the server, with this
-// process's environment.
-func (c *Client) Start(name, dir, program string, width, height int) error {
-	args := StartArgs{Name: name, Dir: dir, Program: program, Env: os.Environ(), Width: width, Height: height}
+// process's environment, and has the server type into it as typing says.
+func (c *Client) Start(name, dir, program string, width, height int, typing session.Typing) error {
+	args := StartArgs{Name: name, Dir: dir, Program: program, Env: os.Environ(), Width: width, Height: height, Typing: typing}
 	return c.call(true, "Start", args, &struct{}{})
+}
+
+// Send has the server type text into the named terminal once its program is
+// ready for input, and reports whether it did so within a moment. Servers
+// before protocol 9 type nothing, and the error is session.ErrNoTyping.
+func (c *Client) Send(name, text string) (bool, error) {
+	var typed bool
+	err := c.callTerminal(name, "Send", SendArgs{Name: name, Text: text}, &typed)
+	return typed, typingErr(err)
+}
+
+// SetAutoYes sets whether the server answers the named terminal's
+// permission prompts. Servers before protocol 9 answer none, and the error is
+// session.ErrNoTyping.
+func (c *Client) SetAutoYes(name string, on bool) error {
+	return typingErr(c.callTerminal(name, "SetAutoYes", AutoYesArgs{Name: name, On: on}, &struct{}{}))
+}
+
+// typingErr is session.ErrNoTyping in place of err from a server that lacks
+// the call.
+func typingErr(err error) error {
+	if err != nil && strings.Contains(err.Error(), "can't find method") {
+		return session.ErrNoTyping
+	}
+	return err
 }
 
 // Exists reports whether the named terminal's program is running.
@@ -284,18 +309,9 @@ func (c *Client) Resize(name string, width, height int) error {
 	return c.callTerminal(name, "Resize", ResizeArgs{Name: name, Width: width, Height: height}, &struct{}{})
 }
 
-// SendEnter presses Enter in the terminal.
-func (c *Client) SendEnter(name string) error { return c.SendKeys(name, "Enter") }
-
 // SendKeys presses keys in the terminal, named as tmux names them.
 func (c *Client) SendKeys(name string, keys ...string) error {
 	return c.callTerminal(name, "SendKeys", KeysArgs{Name: name, Keys: keys}, &struct{}{})
-}
-
-// Paste types text into the terminal, as a bracketed paste if the program
-// asked for those.
-func (c *Client) Paste(name, text string) error {
-	return c.callTerminal(name, "Paste", PasteArgs{Name: name, Text: text}, &struct{}{})
 }
 
 // Wheel turns the mouse wheel n notches at 0-based cell (x, y)—up when n > 0,

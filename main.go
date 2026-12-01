@@ -95,11 +95,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if len(rest) == 3 && rest[0] == "drain" {
-		// vineyard send starts a detached drainer this way when the recipient
-		// is busy; see startDrainerProcess.
-		return runDrainCommand(rest[1], rest[2], stderr)
-	}
 	if len(rest) > 0 && rest[0] == "send" {
 		if len(rest) != 3 {
 			fmt.Fprintf(stderr, "usage: vineyard send <session> <message>\n\n")

@@ -50,6 +50,20 @@ func AwaitingTrust(screen string) bool {
 	return false
 }
 
+// claudeTrust is the message of Claude Code's report at its trust prompt,
+// which preselects "No, exit" above "Yes, I trust this folder".
+const claudeTrust = "trust this folder"
+
+// PermissionAnswer returns the keys, named as tmux names them, that allow
+// what a program that reported it is blocked on permission asks for, given
+// the report's message.
+func PermissionAnswer(program, message string) []string {
+	if ProgramName(program) == "claude" && message == claudeTrust {
+		return []string{"Down", "Enter"}
+	}
+	return []string{"Enter"}
+}
+
 // ScreenHash fingerprints a captured screen. Comparing fingerprints between
 // polls is how Vineyard tells a working agent from an idle one: agents animate
 // while they work and sit still while they wait.

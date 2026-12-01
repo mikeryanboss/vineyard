@@ -184,6 +184,7 @@ func attach(s *Server, t *terminal, b *bar, in, out *os.File, env []string, init
 				if scr.resetScroll(t) {
 					dirty = true
 				}
+				t.typed(buf[:k])
 				if _, err := t.emu.InputPipe().Write(buf[:k]); err != nil {
 					return err
 				}

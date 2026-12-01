@@ -37,13 +37,13 @@ main.go
 | --- | --- | --- |
 | CLI, flags, startup | `main.go` | `internal/config/config.go` |
 | `vineyard sessions`, Claude Code agent names | `sessions.go` | `launchCommand` in `internal/session/manager.go`; Grapes in `architecture.md` |
-| `vineyard send`, cross-harness peer messages | `send.go` | `internal/session/inbox.go`; Peer Messages in `architecture.md` |
+| `vineyard send`, cross-harness peer messages | `send.go` | `internal/vterm/typing.go`; Peer Messages in `architecture.md` |
 | Debugging a failure, logs, driving the TUI | Debugging in `development.md` | `runDebug` in `main.go`, `scripts/drive` |
 | Session lifecycle (create, pause, resume, kill, push) | `internal/session/manager.go` | `internal/git/git.go` |
 | Session fields, persistence, locking | `internal/session/session.go`, `store.go` | `leader.go`, `lock_unix.go` |
 | Several Vineyards on one repository | Several Vineyards in `architecture.md` | `adopt` in `internal/tui/app.go` |
 | Agent status: reports and the screen guess | `internal/vterm/status.go` | `applyStatus` in `internal/tui/app.go`; Status Detection in `architecture.md` |
-| Prompts on the screen (permission, trust) | `internal/session/screen.go` | `applyStatus` in `internal/tui/app.go` |
+| Typing into agents: first prompts, auto-yes, prompts on the screen | `internal/vterm/typing.go` | `internal/session/screen.go`; Typing Into Agents in `architecture.md` |
 | The server a session runs on | `terminal` in `internal/session/manager.go` and `internal/tui/backend.go` | `vineyards.go`; Protocols side by side in `architecture.md` |
 | Vineyard's server | `internal/vterm/daemon.go`, `client.go` | `vterm.go`, `attach.go`; Vineyard's Server in `architecture.md` |
 | Status bar of an attached terminal | `internal/vterm/bar.go`, `attach.go` | `attachment` in `internal/tui/app.go` |
@@ -76,7 +76,7 @@ main.go
 main.go                    CLI and TUI bootstrap
 vineyards.go               Vineyard's servers, one per protocol
 sessions.go                `vineyard sessions`: sessions, their program, issues, and Claude Code agents as JSON
-send.go                    `vineyard send` and `drain`: cross-harness peer messages between sessions
+send.go                    `vineyard send`: cross-harness peer messages between sessions
 internal/config/           config schema, defaults, data directory layout
 internal/git/              git CLI wrapper: worktrees, commits, pushes, diffs
 internal/vterm/            Vineyard's terminal server and its client
@@ -115,8 +115,8 @@ scripts/shot               renders a captured screen to a PNG for a pull request
 - Results are tagged with a session ID. A capture or diff for a session that is
   no longer the one shown must be dropped, never displayed.
 - Vineyard's server is the one place that decides what a terminal's program
-  is doing; ask it (`Statuses`) instead of judging screens. Saved statuses can
-  be stale, so pending prompts depend on a fresh answer, not on `Status`.
+  is doing; ask it (`Statuses`) instead of judging screens. It also types
+  into agents on its own; the TUI never does, except as the user asks.
   Where the server keeps no statuses, as before protocol 8, a screen counts as "still" only
   after two equal fingerprints.
 - Diffs never touch the worktree's index; the agent is working in it.
@@ -128,9 +128,7 @@ scripts/shot               renders a captured screen to a PNG for a pull request
   model, shown or not; its file watching and reloads depend on it.
 - Several Vineyards may share a repository. Change saved sessions one at a
   time through `Backend.Add`, `Replace`, or `Remove`, and their order through
-  `Arrange`, never by writing the whole list. Type into agents on Vineyard's own initiative only when this
-  process leads; typing the user asks for, such as opening a subagent, works
-  in every Vineyard.
+  `Arrange`, never by writing the whole list.
 - Never press Esc in Claude Code unless the screen shows its agent list
   focused: anywhere else Esc interrupts the agent.
 - Vineyard's server listens on a socket named `vineyard`, or

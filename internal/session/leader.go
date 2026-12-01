@@ -6,10 +6,9 @@ import (
 )
 
 // Leader is this process's claim to lead a project. Every Vineyard on a
-// repository polls every agent's screen, so only the one that leads types
-// into agents: it answers auto-yes prompts and delivers pending prompts, and
-// no keystroke is sent twice. The role passes to another Vineyard when the
-// leader exits and its lock is released.
+// repository polls every agent, so only the one that leads saves the
+// conversation each agent is in, and no two write it at once. The role passes
+// to another Vineyard when the leader exits and its lock is released.
 type Leader struct {
 	path string
 	// release keeps the lock's file open, and so the lock held, until exit.

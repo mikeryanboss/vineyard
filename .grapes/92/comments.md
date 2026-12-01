@@ -17,3 +17,6 @@
 
 ### 2026-12-01T13:24
 [FINDINGS] From #93's measurement: Claude Code 2.1.333 reports `blocked:kind=permission` at permission prompts and at the trust prompt, and the screen strings in `internal/session/screen.go` no longer match either prompt, so auto-yes and trust handling do not fire today. Its trust prompt selected "No, exit" by default in a new directory: Enter ended Claude Code. Stage 2 must answer by the report's kind and message and must choose the option, not press Enter blindly.
+
+### 2026-12-01T14:10
+[PROGRESS] Stage 2 is #96: the server types first prompts, peer messages, and auto-yes answers, and #24 is folded into it. One change from the plan: instead of a turn counter, the server counts starts of work and confirms each delivery by a new one. Next: stage 3 (one package per agent) and the research issues for stages 4 and 5.

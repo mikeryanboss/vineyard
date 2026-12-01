@@ -148,17 +148,14 @@ or a unique `Branch`, and the sender is identified from the checkout containing
 `os.Getwd()`.
 
 Messages are wrapped as `<peer_message from="…" reply="vineyard send '…' '…'">`
-and delivered via `Paste`, a 150 ms pause, and `SendEnter` once the recipient's
-screen is non-blank, unchanged across `stillFor` (600 ms), free of trust or
-permission prompts and unsent `PendingPrompt`s, and—for Claude Code—showing its
-main conversation with the subagent list unfocused. When a recipient is busy,
-the message waits in `.vineyard/inbox/<id>.json` (`internal/session/inbox.go`)
-and a detached `vineyard drain` process polls every second until the recipient
-settles or stops. Two per-session flocks (`<id>.lock` and `<id>.deliver.lock`)
-hand off ownership without stranding or duplicating messages, and
-`Store.Remove` discards any queued file. Setting `peer_messages = false` in
-`.vineyard/config.toml` refuses `vineyard send`, discards queued messages on
-drain, and marks `send` disabled in `vineyard help`.
+and handed to the recipient's server (`Send`), which types them as it types
+everything (see Typing Into Agents): after what is queued before them, once
+the recipient waits for input. `vineyard send` prints "Delivered" when that
+happens within 2 seconds, and "Queued" otherwise; a queued message waits in
+the server's memory and ends with the terminal. A session on a server before
+protocol 9 takes no messages until it is restarted (`session.ErrNoTyping`).
+Setting `peer_messages = false` in `.vineyard/config.toml` refuses
+`vineyard send` and marks `send` disabled in `vineyard help`.
 
 The list row, the issue tab, its label, and the issue picker show a session's
 main issues (`mainIssues`): those whose parent is not linked too. A planner
@@ -362,7 +359,6 @@ views, so a draft survives opening a subagent.
   sessions.json                atomic rename on every write
   sessions.lock                flock held for each read-change-write of sessions.json
   lock                         flock held by the Vineyard that leads
-  inbox/                       queued cross-harness peer messages and per-session locks
   worktrees/<session id>/      the default worktree_dir
 ```
 
@@ -390,15 +386,15 @@ terminal window. Three rules keep them consistent:
   blocked state wins, because this process's own status checks decide it. A reload
   starts only with no write of this process pending and is dropped if one was
   issued while it ran, so it never undoes this process's own change, such as a
-  cleared pending prompt. While the user moves a session (`moving` in
+  toggled auto-yes. While the user moves a session (`moving` in
   `internal/tui/app.go`), nothing is saved until the move ends, so reloads
   neither start nor apply.
-- **One process leads.** Every process polls every screen, so only the holder
-  of `lock` (`session.Leader`) types into agents on its own: it delivers
-  pending prompts and answers auto-yes prompts. The others try to take the lock
-  on every status poll, so one of them leads within a second of the leader
-  exiting. Opening a subagent is typing the user asks for, so every process
-  does it.
+- **One process leads.** Every process polls every agent, so only the holder
+  of `lock` (`session.Leader`) saves the conversation each agent is in. The
+  others try to take the lock on every status poll, so one of them leads
+  within a second of the leader exiting. No process types into agents on its
+  own: the server does (see Typing Into Agents). Opening a subagent is typing
+  the user asks for, so every process does it.
 
 Known limits: two processes showing the same session at different pane sizes
 each resize its terminal when their own size changes, so the other's
@@ -595,24 +591,48 @@ changed fingerprint means running, and one unchanged for `stillFor` since the
 check that first saw it means ready.
 
 The screen is still captured every second for every session, for the
-subagent rows and the prompts below.
+subagent rows.
 
 No check runs while the user is attached, because `tea.Exec` blocks the TUI's
 event loop. Detaching therefore checks at once and then every 100 ms for a
 second, so the statuses and subagents that changed meanwhile show within
 `stillFor`, not after several one-second checks.
 
-On top of that:
+## Typing Into Agents
 
-Only the leading Vineyard (see Several Vineyards) acts on the following:
+Vineyard's server types into the agents it runs on its own
+(`internal/vterm/typing.go`), whether or not a Vineyard is open or the user
+attached: a session's first prompt, peer messages, and auto-yes answers.
+Every 100 ms each terminal checks the following, under its lock.
 
-- A session whose agent waits for input (`idle` or `done`, reported or
-  guessed) with a pending prompt receives it, and the prompt is cleared and
-  saved so it is never sent twice. A blocked agent receives none.
-- If the screen shows a workspace trust prompt, the pending prompt waits. With
-  auto-yes the trust prompt is accepted; otherwise the user is told to attach.
-- With auto-yes, known permission prompts (`session.AwaitingPermission`, per
-  program) are answered with Enter.
+- **Auto-yes** (`Start`'s `Typing`, `SetAutoYes`): a `blocked` report with
+  `kind=permission` is answered once per report, with the keys
+  `session.PermissionAnswer` gives. Claude Code's trust prompt
+  (`msg="trust this folder"`) preselects "No, exit" above "Yes, I trust this
+  folder", so it takes Down and Enter; its other permission prompts preselect
+  "Yes" and take Enter. A program that reports nothing is answered with Enter
+  when its screen shows a known permission or trust prompt
+  (`session.AwaitingPermission`, `AwaitingTrust`), once per screen.
+- **Queued texts** (`Start`'s prompt, `Send`): one at a time, in order, once
+  the program waits for input. A reporting program waits when it reports
+  `idle` or `done`. One that reports nothing waits when the status guess says
+  `idle`, its screen is not blank, and the screen shows no known permission or
+  trust prompt. Claude Code must also show its main conversation with the
+  subagent list unfocused.
+- **Not into the user's draft.** Text the attached user typed, not followed
+  by Enter, ctrl+c, or ctrl+u, holds texts back for a minute after the last
+  key; a `working` report ends it, since the user then sent it.
+
+A text is pasted, bracketed when the program asked for that, and submitted
+with Enter 150 ms later. The server counts the `working` reports that follow
+another state. If a reporting program has not started working 2 seconds
+after the Enter and still reports `idle` or `done`, Enter is pressed again:
+Claude Code sometimes takes the first as a newline in its input box.
+
+The prompt a session starts with (`Session.PendingPrompt`) goes to the server
+with `Start` and is never saved; the server queues it before any message.
+Sessions on a server before protocol 9 get no auto-yes answers and no
+messages.
 
 ## Diffs
 

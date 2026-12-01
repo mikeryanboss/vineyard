@@ -143,7 +143,7 @@ func (o olderVineyard) fail(name string) error {
 	return fmt.Errorf("%w: %s", vterm.ErrNoTerminal, name)
 }
 
-func (o olderVineyard) Start(string, string, string, int, int) error { return o.err }
+func (o olderVineyard) Start(string, string, string, int, int, session.Typing) error { return o.err }
 
 // Kill fails while the terminal runs, which this build cannot end.
 func (o olderVineyard) Kill(name string) error {
@@ -159,9 +159,9 @@ func (o olderVineyard) CaptureHistory(name string, _ int) (string, error) {
 	return "", o.fail(name)
 }
 func (o olderVineyard) Resize(name string, _, _ int) error      { return o.fail(name) }
-func (o olderVineyard) SendEnter(name string) error             { return o.fail(name) }
 func (o olderVineyard) SendKeys(name string, _ ...string) error { return o.fail(name) }
-func (o olderVineyard) Paste(name, _ string) error              { return o.fail(name) }
+func (o olderVineyard) Send(name, _ string) (bool, error)       { return false, o.fail(name) }
+func (o olderVineyard) SetAutoYes(name string, _ bool) error    { return o.fail(name) }
 func (o olderVineyard) Wheel(name string, _, _, _ int) (bool, error) {
 	return false, o.fail(name)
 }

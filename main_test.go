@@ -269,7 +269,7 @@ func TestVineyards(t *testing.T) {
 	if _, err := differ.Capture("b"); err == nil || errors.Is(err, session.ErrOlderMultiplexer) {
 		t.Errorf("capturing an ended terminal there: err = %v, want one saying it is gone", err)
 	}
-	if differ.Kill("a") == nil || differ.Kill("b") != nil || differ.Start("c", dir, "", 80, 24) == nil {
+	if differ.Kill("a") == nil || differ.Kill("b") != nil || differ.Start("c", dir, "", 80, 24, session.Typing{}) == nil {
 		t.Error("it must refuse to start or kill terminals, and find ended ones gone")
 	}
 	if v.Older(0).Exists("a") {

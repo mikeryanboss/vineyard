@@ -15,10 +15,10 @@ Observed with Claude Code 2.1.295 while recording the README demo (#23), in a fr
 - `doc/vhs/demo-submit.sh` works around problem 2 for the demo by pressing Enter on prompts left in the input box; remove it, and its note in `docs/development.md`, once this is fixed.
 
 ## Acceptance Criteria
-- [ ] The current Claude Code trust prompt is detected; auto-yes accepts it by choosing "Yes, I trust this folder", and without auto-yes the status line asks the user to attach.
-- [ ] A prompt pasted into Claude Code is submitted, not left in the input box.
-- [ ] A prompt is not sent before the agent can accept input.
-- [ ] Tests cover the new trust prompt text and the answer auto-yes sends.
+- [x] The current Claude Code trust prompt is detected; auto-yes accepts it by choosing "Yes, I trust this folder", and without auto-yes the status line asks the user to attach.
+- [x] A prompt pasted into Claude Code is submitted, not left in the input box.
+- [x] A prompt is not sent before the agent can accept input.
+- [x] Tests cover the new trust prompt text and the answer auto-yes sends.
 
 ## Verify
 Run from the worktree root:
