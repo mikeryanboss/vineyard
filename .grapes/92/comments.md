@@ -32,3 +32,6 @@
 
 ### 2026-12-01T15:08
 [PROGRESS] #101 done: a server hands its terminals to a newer executable of its protocol. Across a protocol change, servers still run side by side. Left: #100.
+
+### 2026-12-01T15:24
+[PROGRESS] #100 done: the TUI can draw an attached terminal and pass input on; filed #102 to build it. Every stage has its issue; open: #102.

@@ -1,7 +1,7 @@
 title = 'Research: keep the TUI on screen while attached'
-status = 'todo'
+status = 'done'
 priority = 'medium'
 labels = ['architecture', 'research']
 parent = 92
 created = 2026-12-01T13:35:00Z
-updated = 2026-12-01T13:37:00Z
+updated = 2026-12-01T14:21:00Z
