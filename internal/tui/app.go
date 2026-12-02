@@ -861,7 +861,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			// The program ended, or its server: the attachment is over.
 			log.Printf("attached terminal of %s: %v", m.attached.ID, msg.err)
-			return m.detach()
+			next, cmd := m.detach()
+			if errors.Is(msg.err, session.ErrTimeout) {
+				nm := next.(Model)
+				errCmd := nm.setError(fmt.Errorf("detached: %w", msg.err))
+				return nm, tea.Batch(cmd, errCmd)
+			}
+			return next, cmd
 		}
 		m.attached = m.attached.SetFrame(msg.frame)
 		return m, m.frameTick()

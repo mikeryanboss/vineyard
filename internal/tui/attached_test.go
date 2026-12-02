@@ -121,3 +121,38 @@ func TestApp_AttachmentEndsWithTheTerminal(t *testing.T) {
 		t.Error("the attachment should end with its terminal")
 	}
 }
+
+// A server that stops taking input never stops the TUI: what the user types
+// meanwhile is dropped with an error, and the detach and quit keys work.
+func TestApp_StuckServerLeavesTheTUIResponsive(t *testing.T) {
+	m, backend := newTestModel(t, testutil.Sessions())
+	backend.draws = true
+	m = keys(m, "o")
+	backend.mu.Lock()
+	backend.inputHeld = make(chan struct{})
+	backend.mu.Unlock()
+	defer close(backend.inputHeld)
+
+	done := make(chan struct{})
+	go func() {
+		for range 300 { // more than the queue holds
+			m = update(m, testutil.Key("x"))
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("typing into a stuck server blocked the TUI")
+	}
+	if !m.statusIsErr || !strings.Contains(m.status, "not taking input") {
+		t.Errorf("status = %q, want the dropped input reported", m.status)
+	}
+	m = update(m, testutil.Key("ctrl+q"))
+	if m.isAttached {
+		t.Fatal("the detach key should detach from a stuck server")
+	}
+	if !quits(m, testutil.Key("q")) {
+		t.Error("q should quit after detaching")
+	}
+}

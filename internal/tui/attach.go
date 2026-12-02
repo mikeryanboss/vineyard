@@ -155,10 +155,21 @@ func (m Model) updateAttached(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	if events := m.attached.Inputs(msg); len(events) > 0 {
-		m.inputs <- events
+		select {
+		case m.inputs <- events:
+		default:
+			// The server takes no input, as a stuck one does not: waiting for
+			// it would stop the TUI, detaching included.
+			cmd := m.setError(errInputDropped)
+			return m, cmd, true
+		}
 	}
 	return m, nil, true
 }
+
+// errInputDropped says the attached terminal's server took too long to take
+// the user's input, which was dropped.
+var errInputDropped = errors.New("Vineyard's server is not taking input: dropped what you typed")
 
 // attachedHistoryLines is how much scrollback the attached terminal shows.
 const attachedHistoryLines = 5000
