@@ -477,7 +477,7 @@ them.
   socket and each pseudo-terminal without close-on-exec, and execs the new
   executable with `VINEYARD_ADOPT` naming the state. `exec` keeps the
   process ID, so the programs stay its children: the successor waits for
-  each with `wait4`. It replays each terminal's output into a fresh emulator
+  each with `wait4`. It replays each terminal's output, all at once, into a fresh emulator
   at the sizes it was written at, drops what the emulator answers to the
   replayed queries (they would reach the program as typed input) up to a
   marker it writes after them, restores the status, and makes the program

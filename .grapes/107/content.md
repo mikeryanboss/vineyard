@@ -9,8 +9,8 @@ A new server adopting its predecessor's terminals after a handover replays them 
 - The comment at the loop requires that every terminal is adopted before anything can fail, which concurrent adoption keeps if `daemon.adopt` waits for all of them before opening the listener.
 
 ## Acceptance Criteria
-- [ ] `daemon.adopt` adopts the terminals concurrently and returns only after all are adopted.
-- [ ] Handover tests pass, also under `-race`.
+- [x] `daemon.adopt` adopts the terminals concurrently and returns only after all are adopted.
+- [x] Handover tests pass, also under `-race`.
 
 ## Verify
 Run from the worktree root:
