@@ -1,0 +1,6 @@
+title = 'Adopting terminals after a handover replays them one at a time'
+status = 'todo'
+priority = 'medium'
+labels = ['performance', 'vterm']
+created = 2026-12-02T15:17:00Z
+updated = 2026-12-02T15:19:00Z
