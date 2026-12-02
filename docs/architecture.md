@@ -529,6 +529,12 @@ them.
   program's cursor-key mode and brackets pastes when the program asked for
   that. The emulator answers the program's terminal queries itself. One
   goroutine copies both to the program, so none of them may block on `mu`.
+  Everything written to the emulator's input waits until that goroutine
+  reads it, under `mu`, so the goroutine never waits on the program: it
+  queues what the program has not read yet. A program that echoes its input,
+  such as `cat`, stops reading it while its output is unread, and writing a
+  large paste straight to it left the terminal waiting on the program and the
+  program on the terminal.
 - **Attached in the TUI** (`internal/tui/attached`, `internal/vterm/input.go`):
   the TUI draws the terminal the user attaches to itself, full size, with a
   status line under it, and keeps running. It asks the server for a `Frame`
