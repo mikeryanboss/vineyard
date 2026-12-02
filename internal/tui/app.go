@@ -710,7 +710,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyTheme()
 		m.refreshRecap()
 		m.refreshTranscript()
-		return m.updateGrapes(msg)
+		next, cmd := m.updateGrapes(msg)
+		next.refreshIssue() // in grapes' new theme
+		return next, cmd
 
 	case tea.ModeReportMsg:
 		if msg.Mode == ansi.ModeUnicodeCore &&
@@ -1186,6 +1188,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case embedded.CloseMsg:
 		m.issuesOpen = false
+		m.refreshIssue() // what the user did there may have changed issues
 		return m, nil
 
 	case embedded.SessionsMsg:

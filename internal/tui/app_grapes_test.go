@@ -685,3 +685,38 @@ func TestIssues_WindowResizeRefreshesIssueTab(t *testing.T) {
 		}
 	}
 }
+
+// Rendering an issue's markdown takes milliseconds, so the issue tab is
+// rebuilt only when what it shows can have changed, not for every message
+// grapes gets, most of which are its polls and cursor blinks.
+func TestIssueTab_RendersOnlyWhenIssuesCanChange(t *testing.T) {
+	m, _ := newTestModel(t, []session.Session{{ID: "a", Title: "embed", Status: session.StatusReady, Issue: 7}})
+	root := t.TempDir()
+	writeIssue(t, root, 7, "Embed grapes")
+	m = withGrapes(t, m, root)
+	m = keys(m, "tab", "tab")
+	if got := screen(m); !strings.Contains(got, "Embed grapes") {
+		t.Fatalf("the issue tab should show #7:\n%s", got)
+	}
+
+	// A sentinel in place of the rendered issue shows whether it is rebuilt.
+	stale := func(m Model) Model {
+		m.issue = m.issue.SetPlaceholder("not rendered again")
+		return m
+	}
+	m = send(stale(m), tea.ModeReportMsg{}) // passed on to grapes, and changes nothing
+	if got := screen(m); !strings.Contains(got, "not rendered again") {
+		t.Errorf("a message that changes no issue rebuilt the issue tab:\n%s", got)
+	}
+
+	m = send(stale(m), tea.BackgroundColorMsg{Color: color.Black})
+	if got := screen(m); !strings.Contains(got, "Embed grapes") {
+		t.Errorf("a new theme should rebuild the issue tab:\n%s", got)
+	}
+
+	m = keys(stale(m), "i")
+	m = keys(m, "q")
+	if got := screen(m); m.issuesOpen || !strings.Contains(got, "Embed grapes") {
+		t.Errorf("closing the issues screen should rebuild the issue tab:\n%s", got)
+	}
+}
