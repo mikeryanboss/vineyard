@@ -16,8 +16,8 @@ A program that echoes its input, such as `cat` or a shell, stops reading input w
 - Ending: the run goroutine closes the input pipe after the program exits, which must still end both goroutines.
 
 ## Acceptance Criteria
-- [ ] A regression test pastes at least 200 KB into a terminal running `cat` and sees Capture answer within a second, while the paste completes.
-- [ ] Existing vterm tests, including adoption, pass.
+- [x] A regression test pastes at least 200 KB into a terminal running `cat` and sees Capture answer within a second, while the paste completes.
+- [x] Existing vterm tests, including adoption, pass.
 
 ## Verify
 Run from the worktree root:
