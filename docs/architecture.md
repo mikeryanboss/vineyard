@@ -174,9 +174,12 @@ The pane's issue tab shows those issues, rendered by
 `embedded.Model.RenderIssue` at the pane's width. Given the session's worktree,
 grapes shows that worktree's copy of each issue, as the agent left it.
 Rendering is markdown work, so `refreshIssue` runs only while the tab is shown,
-and only when its inputs change: the selection, the tab, or a grapes update,
-which also covers resizes and theme changes, since both reach grapes through
-`updateGrapes`.
+and only when its inputs change: the selection, the tab, the pane's size, the
+theme, a grapes reload, or closing the issues screen, where the user may have
+changed issues. Most messages grapes gets are its polls and cursor blinks,
+which change nothing shown, so `updateGrapes` re-renders only after grapes'
+reload message (`common.WorkspaceLoadedMsg`, which grapes does not export;
+`grapesReloaded` matches it by name).
 
 ## Recaps
 

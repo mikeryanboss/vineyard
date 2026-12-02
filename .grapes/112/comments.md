@@ -1,0 +1,11 @@
+### 2026-12-02T16:32
+[STARTED] Verified: `updateGrapes` calls `refreshIssue` after every message it forwards. In the investigation's 90 s run those were mostly grapes' own: 86 `workspacePollMsg`, 200 `cursor.blinkCanceled`, 12 `WorkspaceLoadedMsg`, 9 `RefreshMsg`. What `RenderIssue` reads (grapes' issues, worktrees and their names, its theme) changes outside the issues screen only on `common.WorkspaceLoadedMsg` and `tea.BackgroundColorMsg` (grapes v0.1.14 `internal/tui/app.go`). Inside the screen, edits, source switches, and config changes can change it too.
+
+### 2026-12-02T16:36
+[DECISION] `updateGrapes` re-renders the tab only after grapes' reload message. Grapes keeps it in an internal package, so `grapesReloaded` matches the type by package path and name. If a grapes upgrade moves it, `TestIssueTab_FollowsGrapesReloads` fails (checked by renaming the match). The other inputs get their own refresh: `BackgroundColorMsg` re-renders after grapes takes the new theme, and `embedded.CloseMsg` re-renders because edits, source switches, and config changes on the issues screen can change issues. Selection, tab, and size changes already called `refreshIssue`, and the ctrl+q close path does too, through `setZoom`. Reloads still re-render while the issues screen is open: they are rare, and skipping them would leave gaps when the screen closes without `CloseMsg`.
+
+### 2026-12-02T16:36
+[VERIFY] `TestIssueTab_RendersOnlyWhenIssuesCanChange` covers three cases. A message passed to grapes that changes nothing leaves the tab alone; this check fails with main's unconditional refresh. A new theme rebuilds the tab. Closing the issues screen rebuilds it. Driven in tmux with the timing hook, 40 s on the issue tab showing #92: main `Update workspacePollMsg` n=11 mean 16.0 ms max 26.1 ms; branch n=9 mean 0.68 ms max 3.0 ms. Editing #92's title in the session's worktree showed on the tab within 1 s (`.grapes/112/tmp/issue-after.png`). `gofmt -l`, `go vet ./...`, and `go test ./...` (8.5 s) PASS.
+
+### 2026-12-02T16:36
+[DONE] Changed `internal/tui/issues.go` (`updateGrapes`, `grapesReloaded`), `internal/tui/app.go` (theme and close refresh), `internal/tui/app_grapes_test.go`, and `docs/architecture.md`.

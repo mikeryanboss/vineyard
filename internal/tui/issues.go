@@ -6,6 +6,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -20,7 +21,10 @@ import (
 )
 
 // updateGrapes passes msg to grapes, when there is one. A grapes reload may
-// change what issues say, so the issue tab is rebuilt.
+// change what issues say, so the issue tab is rebuilt then, and only then:
+// rendering markdown takes milliseconds per issue, and most messages grapes
+// gets are its polls and cursor blinks. What the user does on the issues
+// screen can change issues too; closing it rebuilds the tab.
 func (m Model) updateGrapes(msg tea.Msg) (Model, tea.Cmd) {
 	if m.grapesErr != nil {
 		return m, nil
@@ -33,8 +37,18 @@ func (m Model) updateGrapes(msg tea.Msg) (Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.grapes, cmd = m.grapes.Update(msg)
-	m.refreshIssue()
+	if grapesReloaded(msg) {
+		m.refreshIssue()
+	}
 	return m, cmd
+}
+
+// grapesReloaded reports whether msg is grapes' report of a reload, after
+// which its issues may say something else. Grapes does not export the type;
+// TestIssueTab_FollowsGrapesReloads fails if it moves.
+func grapesReloaded(msg tea.Msg) bool {
+	t := reflect.TypeOf(msg)
+	return t != nil && t.PkgPath() == "github.com/Mibokess/grapes/internal/tui/common" && t.Name() == "WorkspaceLoadedMsg"
 }
 
 // refreshIssue renders the selected session's issues into the issue tab, while

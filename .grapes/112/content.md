@@ -9,8 +9,8 @@ The issue tab renders its issues' markdown only when what it shows changes.
 - Leave the other callers of `refreshIssue` alone.
 
 ## Acceptance Criteria
-- [ ] A test shows that a grapes message that changes nothing does not re-render the issue tab, and that an issue edited on disk is re-rendered after grapes reloads it.
-- [ ] The issue tab still follows selection changes and issue edits, driven in tmux.
+- [x] A test shows that a grapes message that changes nothing does not re-render the issue tab, and that an issue edited on disk is re-rendered after grapes reloads it.
+- [x] The issue tab still follows selection changes and issue edits, driven in tmux.
 
 ## Verify
 Run from the worktree root:
