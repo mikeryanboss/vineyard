@@ -801,6 +801,12 @@ rendering and local navigation; they import `tui/common` and plain data types
 (`config`, `session`), never the backend. `tui.Backend` is the single seam to
 the outside world, including saving the config; tests replace it with a fake.
 
+Bubble Tea copies the root model for every message and every frame, so it must
+stay small (`TestModelStaysSmall`). Large parts are held by pointer: the
+theme, which never changes once built and is shared by every view, and the
+grapes model, which `setGrapes` replaces with a copy of its own after each
+grapes call, so older root models keep theirs.
+
 Polling loops schedule their next tick independently of their work and skip a
 round while the previous one is still in flight, so slow git or server calls
 never pile up.

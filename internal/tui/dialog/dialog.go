@@ -53,7 +53,7 @@ const (
 // location to run in. For a grapes issue, it also offers prompt templates and
 // the prompt.
 type NewSession struct {
-	theme        common.Theme
+	theme        *common.Theme
 	width        int
 	title        textinput.Model
 	prompt       textarea.Model
@@ -75,7 +75,7 @@ type NewSession struct {
 
 // NewSessionDialog returns the dialog, which runs the first of profiles.
 // choose offers a picker for the others, first and focused.
-func NewSessionDialog(theme common.Theme, profiles []config.Profile, choose bool, width int) (*NewSession, tea.Cmd) {
+func NewSessionDialog(theme *common.Theme, profiles []config.Profile, choose bool, width int) (*NewSession, tea.Cmd) {
 	inner := max(20, width-6) // border and padding
 	title := textinput.New()
 	title.Placeholder = "What should the agent work on?"
@@ -464,7 +464,7 @@ func (d *NewSession) Hints() [][2]string {
 
 // Rename asks for a session's new title.
 type Rename struct {
-	theme     common.Theme
+	theme     *common.Theme
 	width     int
 	heading   string
 	title     textinput.Model
@@ -473,7 +473,7 @@ type Rename struct {
 
 // NewRename returns the dialog for the session with sessionID, its title
 // filled in and focused.
-func NewRename(theme common.Theme, sessionID, title string, width int) (*Rename, tea.Cmd) {
+func NewRename(theme *common.Theme, sessionID, title string, width int) (*Rename, tea.Cmd) {
 	input := textinput.New()
 	input.Prompt = ""
 	input.CharLimit = 100
@@ -520,7 +520,7 @@ func (d *Rename) Hints() [][2]string {
 
 // Confirm asks a yes/no question before an action.
 type Confirm struct {
-	theme     common.Theme
+	theme     *common.Theme
 	message   string
 	lines     []string
 	action    common.Action
@@ -532,7 +532,7 @@ const confirmWidth = 64
 
 // NewConfirm returns a confirmation for action on a session. Lines, if any,
 // are listed under the message, each cut to the dialog's width.
-func NewConfirm(theme common.Theme, message string, action common.Action, sessionID string, lines ...string) *Confirm {
+func NewConfirm(theme *common.Theme, message string, action common.Action, sessionID string, lines ...string) *Confirm {
 	return &Confirm{theme: theme, message: message, lines: lines, action: action, sessionID: sessionID}
 }
 
@@ -600,7 +600,7 @@ type Choice struct {
 
 // Pick asks the user to choose one of several options.
 type Pick struct {
-	theme   common.Theme
+	theme   *common.Theme
 	title   string
 	choices []Choice
 	cursor  int
@@ -615,7 +615,7 @@ const pickChrome = 6
 
 // NewPick returns a picker for choices, which must not be empty, in a box at
 // most height lines tall. Choices that do not fit scroll with the cursor.
-func NewPick(theme common.Theme, title string, choices []Choice, width, height int) *Pick {
+func NewPick(theme *common.Theme, title string, choices []Choice, width, height int) *Pick {
 	return &Pick{theme: theme, title: title, choices: choices, width: width, height: height}
 }
 

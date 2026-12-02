@@ -91,14 +91,14 @@ type Theme struct {
 }
 
 // NewTheme builds the theme for a dark or light terminal background.
-func NewTheme(isDark bool) Theme {
+func NewTheme(isDark bool) *Theme {
 	p := lightPalette
 	if isDark {
 		p = darkPalette
 	}
 	c := func(hex string) color.Color { return lipgloss.Color(hex) }
 
-	t := Theme{
+	t := &Theme{
 		IsDark:       isDark,
 		ColorAccent:  c(p.Accent),
 		ColorText:    c(p.Text),
@@ -145,7 +145,7 @@ func NewTheme(isDark bool) Theme {
 }
 
 // StatusColor returns the colour for a session status.
-func (t Theme) StatusColor(s session.Status) color.Color {
+func (t *Theme) StatusColor(s session.Status) color.Color {
 	if c, ok := t.statusColors[s]; ok {
 		return c
 	}
@@ -181,6 +181,6 @@ func ClipIssues(ids []int) ([]int, int) {
 }
 
 // FormatKeyHint renders a key and its action for the status bar.
-func (t Theme) FormatKeyHint(k, action string) string {
+func (t *Theme) FormatKeyHint(k, action string) string {
 	return t.StyleStatusKey.Render(k) + " " + action
 }

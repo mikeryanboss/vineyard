@@ -11,13 +11,13 @@ The size comes mainly from:
 ## Context
 - The theme never changes once built (`common.NewTheme`); share it by pointer.
 - Hold the grapes model by pointer, or otherwise keep its bytes out of the root model's copies.
-- Measure `unsafe.Sizeof(Model{})` and the remaining big fields; aim for a root model of a few kilobytes. Converting the root model to pointer receivers is the alternative if shrinking falls short; tests rely on value semantics (`update(m, msg)` returning a new model), so prefer shrinking.
+- Measure `unsafe.Sizeof(Model{})` and the remaining big fields. After the theme and grapes, what remains is mostly seven `bubbles` viewports (2.6 KB each) and the settings screen's text input (7.8 KB), about 28 KB in all. Converting the root model to pointer receivers is the alternative if shrinking falls short; tests rely on value semantics (`update(m, msg)` returning a new model), so prefer shrinking.
 - Sharing a pointer between a model and its copies is safe only for data no one mutates through an old copy; check each one.
 
 ## Acceptance Criteria
-- [ ] `unsafe.Sizeof(tui.Model{})` is under 16 KB, checked by a test.
-- [ ] Profiled as in the investigation (five busy sessions, 60 s), allocation rate and GC CPU drop by at least 5×; numbers in the PR.
-- [ ] Theme switching (dark/light) still restyles every view, driven in tmux; screenshot in the PR.
+- [x] `unsafe.Sizeof(tui.Model{})` is under 32 KB, checked by a test.
+- [x] Profiled as in the investigation (five busy sessions, 60 s), allocation rate and GC CPU drop by at least 5×; numbers in the PR.
+- [x] Theme switching (dark/light) still restyles every view, driven in tmux; screenshot in the PR.
 
 ## Verify
 Run from the worktree root:

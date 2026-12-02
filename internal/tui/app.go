@@ -298,7 +298,7 @@ type Options struct {
 type Model struct {
 	backend Backend
 	opts    Options
-	theme   common.Theme
+	theme   *common.Theme
 	width   int
 	height  int
 	// attached is the terminal the user is attached to, while isAttached is
@@ -397,7 +397,7 @@ type Model struct {
 	// grapes is the issue tracker. It runs, and is sent every message vineyard
 	// does not handle, even while hidden, so it keeps itself up to date.
 	// grapesErr is set instead when the repository has none.
-	grapes    embedded.Model
+	grapes    *embedded.Model
 	grapesErr error
 	// issuesOpen shows grapes in place of the whole screen.
 	issuesOpen bool
@@ -445,6 +445,7 @@ func NewModel(backend Backend, sessions []session.Session, opts Options) Model {
 		subagents:     map[string]subagent.List{},
 		fewer:         map[string]bool{},
 		conversations: map[string]subagent.Conversation{},
+		grapes:        &embedded.Model{},
 		startIssue:    opts.Issue,
 	}
 	if opts.ConfigErr != nil {
@@ -455,7 +456,7 @@ func NewModel(backend Backend, sessions []session.Session, opts Options) Model {
 		// Grapes starts dark until the terminal reports its background;
 		// vineyard starts light. Tell grapes what vineyard assumes, so the two
 		// match until the report arrives, which both then follow.
-		m.grapes, _ = opts.Grapes.Update(tea.BackgroundColorMsg{Color: color.White})
+		m.setGrapes(opts.Grapes.Update(tea.BackgroundColorMsg{Color: color.White}))
 	case opts.GrapesErr != nil:
 		m.grapesErr = opts.GrapesErr
 	default:
