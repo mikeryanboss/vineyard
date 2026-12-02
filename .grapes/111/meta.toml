@@ -1,0 +1,6 @@
+title = 'Diff highlighting blocks the TUI for 120 ms per poll'
+status = 'todo'
+priority = 'high'
+labels = ['performance', 'tui']
+created = 2026-12-02T15:17:00Z
+updated = 2026-12-02T15:19:00Z
