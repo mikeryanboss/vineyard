@@ -1,0 +1,6 @@
+title = 'The issue tab re-renders its markdown on every grapes message'
+status = 'todo'
+priority = 'medium'
+labels = ['performance', 'tui']
+created = 2026-12-02T15:17:00Z
+updated = 2026-12-02T15:19:00Z
