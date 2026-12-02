@@ -74,7 +74,7 @@ type Model struct {
 	width    int
 	height   int
 	focused  bool
-	theme    common.Theme
+	theme    *common.Theme
 	opts     Options
 	// sub is the ID of the selected subagent of the selected entry, or "" for
 	// its session. A subagent that is no longer shown selects its session.
@@ -87,7 +87,7 @@ type Model struct {
 }
 
 // New returns an empty list.
-func New(theme common.Theme) Model {
+func New(theme *common.Theme) Model {
 	return Model{theme: theme, focused: true, opts: DefaultOptions(), expanded: map[string]bool{}}
 }
 
@@ -179,7 +179,7 @@ func (m Model) SetSize(width, height int) Model {
 }
 
 // SetTheme replaces the theme.
-func (m Model) SetTheme(theme common.Theme) Model {
+func (m Model) SetTheme(theme *common.Theme) Model {
 	m.theme = theme
 	return m
 }

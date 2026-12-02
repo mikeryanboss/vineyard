@@ -1,0 +1,6 @@
+title = 'A stuck server call freezes the whole TUI'
+status = 'done'
+priority = 'urgent'
+labels = ['bug', 'performance', 'tui']
+created = 2026-12-02T15:17:00Z
+updated = 2026-12-02T15:25:00Z

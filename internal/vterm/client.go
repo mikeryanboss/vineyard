@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"reflect"
 	"strings"
 	"sync"
 	"syscall"
@@ -87,7 +88,7 @@ func (c *Client) Info() (*ServerInfo, error) {
 	defer calls.Close()
 	info := &ServerInfo{PID: v.PID, Protocol: v.Protocol}
 	if SameCalls(v.Protocol) {
-		info.Listed = calls.Call("Terminals.List", struct{}{}, &info.Terminals) == nil
+		info.Listed = callWithin(calls, "Terminals.List", struct{}{}, &info.Terminals) == nil
 	}
 	return info, nil
 }
@@ -102,7 +103,7 @@ func (c *Client) Holds(name string) bool {
 	}
 	defer calls.Close()
 	var ok bool
-	return calls.Call("Terminals.Exists", name, &ok) == nil && ok
+	return callWithin(calls, "Terminals.Exists", name, &ok) == nil && ok
 }
 
 // Protocol is the version of the calls this build makes to its server.
@@ -149,7 +150,7 @@ func (c *Client) connect(start bool) (*rpc.Client, error) {
 			// The server replaces itself with this build's, which keeps
 			// its agents; the next handshake reaches the successor.
 			handedOver = true
-			err = calls.Call("Terminals.HandOver", HandOverArgs{Command: c.server}, &struct{}{})
+			err = callWithin(calls, "Terminals.HandOver", HandOverArgs{Command: c.server}, &struct{}{})
 			calls.Close()
 			if err != nil && !hungUp(err) {
 				return nil, fmt.Errorf("updating Vineyard's server, process %d: %w", v.PID, err)
@@ -249,12 +250,37 @@ func (c *Client) call(start bool, method string, args, reply any) error {
 	return err
 }
 
+// callTimeout is how long a call may take before it fails with
+// session.ErrTimeout. The slowest calls take a few hundred milliseconds,
+// and Send waits up to sendWait.
+var callTimeout = 5 * time.Second
+
+// callWithin calls method on calls, failing with session.ErrTimeout when
+// the server does not answer within callTimeout. The call is then abandoned:
+// a late answer decodes into a copy, not into reply, which the caller owns
+// again.
+func callWithin(calls *rpc.Client, method string, args, reply any) error {
+	answer := reflect.New(reflect.TypeOf(reply).Elem())
+	call := calls.Go(method, args, answer.Interface(), make(chan *rpc.Call, 1))
+	timer := time.NewTimer(callTimeout)
+	defer timer.Stop()
+	select {
+	case <-call.Done:
+		if call.Error == nil {
+			reflect.ValueOf(reply).Elem().Set(answer.Elem())
+		}
+		return call.Error
+	case <-timer.C:
+		return fmt.Errorf("%s: %w (%v)", method, session.ErrTimeout, callTimeout)
+	}
+}
+
 func (c *Client) callOnce(start bool, method string, args, reply any) error {
 	calls, err := c.connect(start && !c.older)
 	if err != nil {
 		return err
 	}
-	err = calls.Call("Terminals."+method, args, reply)
+	err = callWithin(calls, "Terminals."+method, args, reply)
 	if hungUp(err) {
 		// The server is gone; the next call dials anew.
 		c.mu.Lock()

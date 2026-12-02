@@ -21,7 +21,7 @@ const reset = "\x1b[0m"
 type Model struct {
 	width       int
 	height      int
-	theme       common.Theme
+	theme       *common.Theme
 	screen      string
 	placeholder string
 	scrolling   bool
@@ -30,7 +30,7 @@ type Model struct {
 }
 
 // New returns an empty preview.
-func New(theme common.Theme) Model {
+func New(theme *common.Theme) Model {
 	return Model{theme: theme, viewport: viewport.New()}
 }
 
@@ -47,7 +47,7 @@ func (m Model) SetSize(width, height int) Model {
 }
 
 // SetTheme replaces the theme.
-func (m Model) SetTheme(theme common.Theme) Model {
+func (m Model) SetTheme(theme *common.Theme) Model {
 	m.theme = theme
 	return m.rebuild()
 }
