@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"sync"
 	"syscall"
 	"time"
 
@@ -178,10 +179,15 @@ func (d *daemon) adopt(path string) (*net.UnixListener, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	// Every terminal is adopted before anything can fail on its own: a
-	// pseudo-terminal left behind would hang up its program.
+	// pseudo-terminal left behind would hang up its program. Replaying a
+	// terminal's output takes up to a few tenths of a second, during which
+	// no program's output is read and no client answered, so the terminals
+	// are adopted at once.
+	var adopted sync.WaitGroup
 	for _, a := range h.Terminals {
-		d.terminals.adopt(a)
+		adopted.Go(func() { d.terminals.adopt(a) })
 	}
+	adopted.Wait()
 	file := os.NewFile(uintptr(h.Listener), "listener")
 	defer file.Close()
 	listener, err := net.FileListener(file)

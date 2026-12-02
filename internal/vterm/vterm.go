@@ -262,7 +262,14 @@ func (t *terminal) watch() (<-chan struct{}, func()) {
 // forward copies what the emulator sends, its replies and the input given
 // to it, to the program. Given a marker, it first drops what comes before
 // the marker: the answers to output a successor replays (adopt).
+//
+// Writers to the emulator hold t.mu and wait until forward reads what they
+// write, so forward never waits on the program: a program that echoes its
+// input stops reading it while its output, which mirror reads under t.mu,
+// waits. A queue holds what the program has not read yet.
 func (t *terminal) forward(marker []byte) {
+	q := newQueue(t.pty)
+	defer q.Close()
 	if marker != nil {
 		var dropped []byte
 		buf := make([]byte, 4096)
@@ -270,7 +277,7 @@ func (t *terminal) forward(marker []byte) {
 			n, err := t.emu.Read(buf)
 			dropped = append(dropped, buf[:n]...)
 			if i := bytes.Index(dropped, marker); i >= 0 {
-				t.pty.Write(dropped[i+len(marker):])
+				q.Write(dropped[i+len(marker):])
 				break
 			}
 			if err != nil {
@@ -278,7 +285,67 @@ func (t *terminal) forward(marker []byte) {
 			}
 		}
 	}
-	io.Copy(t.pty, t.emu)
+	io.Copy(q, t.emu)
+}
+
+// queue is a writer that never waits: it keeps what it is given, and a
+// goroutine writes it to the underlying writer in order, until Close and
+// the queue is empty, or a write fails, after which it drops what it is
+// given.
+type queue struct {
+	mu      sync.Mutex
+	pending sync.Cond
+	bytes   []byte
+	closed  bool
+	failed  bool
+}
+
+func newQueue(w io.Writer) *queue {
+	q := &queue{}
+	q.pending.L = &q.mu
+	go q.run(w)
+	return q
+}
+
+func (q *queue) Write(b []byte) (int, error) {
+	q.mu.Lock()
+	if !q.failed {
+		q.bytes = append(q.bytes, b...)
+	}
+	q.mu.Unlock()
+	q.pending.Signal()
+	return len(b), nil
+}
+
+func (q *queue) Close() error {
+	q.mu.Lock()
+	q.closed = true
+	q.mu.Unlock()
+	q.pending.Signal()
+	return nil
+}
+
+func (q *queue) run(w io.Writer) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for {
+		for len(q.bytes) == 0 && !q.closed {
+			q.pending.Wait()
+		}
+		if len(q.bytes) == 0 {
+			return
+		}
+		b := q.bytes
+		q.bytes = nil
+		q.mu.Unlock()
+		_, err := w.Write(b)
+		q.mu.Lock()
+		if err != nil {
+			q.failed = true
+			q.bytes = nil
+			return
+		}
+	}
 }
 
 // outputLimit is how much of a program's last output a terminal keeps.

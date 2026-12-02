@@ -5,8 +5,12 @@ package logfile
 import (
 	"errors"
 	"io/fs"
+	"log"
 	"os"
+	"os/signal"
+	"runtime/pprof"
 	"strings"
+	"syscall"
 )
 
 // maxSize is the size past which Open starts a log afresh.
@@ -34,4 +38,19 @@ func Tail(path string, n int) (string, error) {
 	}
 	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
 	return strings.Join(lines[max(0, len(lines)-n):], "\n"), nil
+}
+
+// StacksOnSIGUSR1 logs every goroutine's stack each time the process
+// receives SIGUSR1, and keeps it running: `pkill -USR1 -x vineyard` shows
+// what a stalled Vineyard, or its server, waits on.
+func StacksOnSIGUSR1() {
+	usr1 := make(chan os.Signal, 1)
+	signal.Notify(usr1, syscall.SIGUSR1)
+	go func() {
+		for range usr1 {
+			var stacks strings.Builder
+			pprof.Lookup("goroutine").WriteTo(&stacks, 2)
+			log.Printf("SIGUSR1: the stacks of every goroutine:\n%s", stacks.String())
+		}
+	}()
 }
