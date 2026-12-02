@@ -56,7 +56,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.issuesOpen {
 		var cmd tea.Cmd
-		m.grapes, cmd = m.grapes.Update(msg)
+		cmd = m.setGrapes(m.grapes.Update(msg))
 		return m, cmd
 	}
 	if m.focus == focusPane {

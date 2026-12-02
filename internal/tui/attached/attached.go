@@ -26,7 +26,7 @@ type Model struct {
 	ID    string
 	Shell bool
 	title string
-	theme common.Theme
+	theme *common.Theme
 	// bar is set while the user wants the status line.
 	bar           bool
 	width, height int
@@ -39,7 +39,7 @@ type Model struct {
 // New returns the terminal of the session id, titled title, the shell's
 // when shell is set, at the given size, with the status line when bar is
 // set.
-func New(theme common.Theme, id, title string, shell, bar bool, width, height int) Model {
+func New(theme *common.Theme, id, title string, shell, bar bool, width, height int) Model {
 	m := Model{ID: id, Shell: shell, title: title, theme: theme, bar: bar, screen: preview.New(theme)}
 	return m.SetSize(width, height)
 }
@@ -52,7 +52,7 @@ func (m Model) SetSize(width, height int) Model {
 }
 
 // SetTheme replaces the theme.
-func (m Model) SetTheme(theme common.Theme) Model {
+func (m Model) SetTheme(theme *common.Theme) Model {
 	m.theme = theme
 	m.screen = m.screen.SetTheme(theme)
 	return m
