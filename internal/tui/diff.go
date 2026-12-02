@@ -10,6 +10,7 @@ import (
 	"github.com/mikeryanboss/vineyard/internal/git"
 	"github.com/mikeryanboss/vineyard/internal/session"
 	"github.com/mikeryanboss/vineyard/internal/subagent"
+	"github.com/mikeryanboss/vineyard/internal/tui/diffview"
 )
 
 // diffable reports whether s has a worktree in a state worth diffing.
@@ -17,7 +18,9 @@ func (m Model) diffable(s session.Session) bool {
 	return s.Status != session.StatusPaused && s.Status != session.StatusLoading && !m.busy[s.ID]
 }
 
-func fetchSelectedDiff(backend Backend, selected session.Session, showDiff bool, agent subagent.Agent, ofAgent bool) diffMsg {
+// fetchSelectedDiff fetches the selected session's diff, or its subagent's,
+// and prepares it to show with prepare, which is slow for a large diff.
+func fetchSelectedDiff(backend Backend, selected session.Session, showDiff bool, agent subagent.Agent, ofAgent bool, prepare func(string) diffview.Prepared) diffMsg {
 	msg := diffMsg{selectedID: selected.ID, agent: agent.ID, hasRaw: showDiff, stats: map[string]git.Stat{}, branches: map[string]string{}}
 	if showDiff && ofAgent && agent.Dir != "" {
 		// A subagent working in another worktree has that one's diff.
@@ -25,13 +28,17 @@ func fetchSelectedDiff(backend Backend, selected session.Session, showDiff bool,
 			msg.tree = tree
 		}
 	}
+	var raw string
 	if msg.tree != "" {
-		msg.raw, msg.rawErr = backend.TreeDiff(msg.tree, selected)
+		raw, msg.rawErr = backend.TreeDiff(msg.tree, selected)
 	} else if showDiff {
-		msg.raw, msg.rawErr = backend.Diff(selected)
+		raw, msg.rawErr = backend.Diff(selected)
 		if branch, err := backend.Branch(selected); err == nil {
 			msg.branches[selected.ID] = branch
 		}
+	}
+	if showDiff && msg.rawErr == nil {
+		msg.diff = prepare(raw)
 	}
 	return msg
 }
@@ -43,8 +50,9 @@ func (m Model) selectedDiffCmd() tea.Cmd {
 	selected, hasSelected := m.selected()
 	agent, ofAgent := m.list.SelectedSubagent()
 	showDiff := hasSelected && m.diffable(selected)
+	prepare := m.diff.Preparer()
 	return func() tea.Msg {
-		return fetchSelectedDiff(backend, selected, showDiff, agent, ofAgent)
+		return fetchSelectedDiff(backend, selected, showDiff, agent, ofAgent, prepare)
 	}
 }
 
@@ -61,8 +69,9 @@ func (m Model) diffCmd() tea.Cmd {
 		}
 	}
 	showDiff := hasSelected && m.diffable(selected)
+	prepare := m.diff.Preparer()
 	return func() tea.Msg {
-		msg := fetchSelectedDiff(backend, selected, showDiff, agent, ofAgent)
+		msg := fetchSelectedDiff(backend, selected, showDiff, agent, ofAgent, prepare)
 		msg.poll = true
 
 		type otherResult struct {

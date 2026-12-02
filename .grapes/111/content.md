@@ -10,9 +10,9 @@ The diff poll (every 2 s, `diffInterval`) returns the selected session's raw dif
 - Highlighting depends on the theme and width; a theme or resize change must still re-highlight.
 
 ## Acceptance Criteria
-- [ ] With the investigation's 23-file diff, handling `diffMsg` in `Update` takes under 5 ms.
-- [ ] The diff tab shows the same highlighted diff as before, driven in tmux; before and after screenshots in the PR.
-- [ ] Theme switching re-highlights the diff.
+- [x] With a diff the size of the investigation's (its 23-file clone is gone; used 30 files, 2,454 lines), handling `diffMsg` in `Update` takes under 5 ms.
+- [x] The diff tab shows the same highlighted diff as before, driven in tmux; before and after screenshots in the PR.
+- [x] Theme switching re-highlights the diff.
 
 ## Verify
 Run from the worktree root:

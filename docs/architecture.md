@@ -715,9 +715,15 @@ them and find the changed words.
 `diffview` renders a file summary, then each file as a card: a heavy rule, a
 header bar with a fold marker, a rule, then old and new line numbers, Chroma syntax highlighting (single lines tokenised alone, and
 switched off above 4000 lines), tinted backgrounds for added and removed lines,
-stronger tints on changed words, and wrapping at word boundaries. The rendered
-lines are cached and rebuilt only when the diff text, width, theme, or fold
-state changes. Files fold individually (`enter`) or all at once (`c`, `e`); fold
+stronger tints on changed words, and wrapping at word boundaries. Highlighting
+and wrapping a large diff takes hundreds of milliseconds, so the diff commands
+do it off the UI goroutine: `Model.Preparer` returns a function that turns the
+fetched text into a `Prepared` diff at the view's width and theme, reusing the
+files that did not change since the last one, and `diffMsg` carries it to
+`SetPrepared`, which only lays out the cards. A resize or theme change
+prepares the shown diff again in place. The view scrolls its lines itself,
+without a viewport, which would measure the width of every line on each
+refresh. Files fold individually (`enter`) or all at once (`c`, `e`); fold
 state is keyed by path and survives diff refreshes.
 
 `enter` on the Diff tab hands the terminal to `diff_command`, run by `sh` in the
