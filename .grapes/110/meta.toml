@@ -1,0 +1,6 @@
+title = 'Every update copies the 268 KB root model'
+status = 'todo'
+priority = 'high'
+labels = ['performance', 'tui']
+created = 2026-12-02T15:17:00Z
+updated = 2026-12-02T15:19:00Z
