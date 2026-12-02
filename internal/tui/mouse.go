@@ -99,7 +99,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.issuesOpen && m.dialog == nil {
 			var cmd tea.Cmd
-			m.grapes, cmd = m.grapes.Update(msg)
+			cmd = m.setGrapes(m.grapes.Update(msg))
 			return m, cmd
 		}
 		return m, nil
@@ -113,7 +113,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.issuesOpen && m.dialog == nil {
 			var cmd tea.Cmd
-			m.grapes, cmd = m.grapes.Update(msg)
+			cmd = m.setGrapes(m.grapes.Update(msg))
 			return m, cmd
 		}
 		return m, nil
@@ -155,7 +155,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.dialog, cmd = m.dialog.Update(moved(msg, -left, -top))
 		return m, tea.Batch(cleanup, cmd)
 	case m.issuesOpen:
-		m.grapes, cmd = m.grapes.Update(msg)
+		cmd = m.setGrapes(m.grapes.Update(msg))
 		return m, tea.Batch(cleanup, cmd)
 	case mouse.Y < headerHeight || mouse.Y >= headerHeight+bodyHeight:
 		return m, cleanup // the header or the status bar

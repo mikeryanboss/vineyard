@@ -167,6 +167,7 @@ func runTUI(program string, autoYes bool, issue int) (err error) {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	log.SetPrefix(fmt.Sprintf("[%d] ", os.Getpid()))
 	log.Printf("vineyard %s started in %s", version, cwd)
+	logfile.StacksOnSIGUSR1()
 	defer func() {
 		if err != nil {
 			log.Printf("vineyard exited: %v", err)

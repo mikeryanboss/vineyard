@@ -7,12 +7,11 @@ import (
 	"fmt"
 	"image/color"
 	"maps"
-	"slices"
+	"reflect"
 	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
-	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -22,7 +21,7 @@ import (
 
 // maxHighlightedLines bounds syntax highlighting. Beyond it a diff is shown
 // uncoloured, because tokenising tens of thousands of lines on every refresh
-// would stall the UI.
+// would hold up the diff.
 const maxHighlightedLines = 4000
 
 // Model is the diff pane's content area.
@@ -30,19 +29,39 @@ type Model struct {
 	width      int
 	height     int
 	visible    bool
-	dirty      bool
-	theme      common.Theme
-	raw        string
-	files      []diff.File
-	prepared   []preparedFile
+	theme      *common.Theme
+	diff       Prepared
 	lines      []string
 	fileStarts []int           // rendered line index of each file's card
 	collapsed  map[string]bool // paths of folded files
-	viewport   viewport.Model
+	// offset is the first line shown. The view scrolls itself: a viewport
+	// measures the width of every line it is given, which for a large diff
+	// takes longer than laying it out.
+	offset int
+}
+
+// Prepared is a diff ready to show at one width in one theme: parsed,
+// highlighted, and wrapped. Preparing a large diff takes hundreds of
+// milliseconds, so the TUI prepares diffs off its UI goroutine (Preparer)
+// and only shows them there (SetPrepared). Nothing changes a Prepared once
+// it is made, so copies of a Model, and goroutines, can share one.
+type Prepared struct {
+	raw    string
+	files  []diff.File // nil before the first diff
+	bodies []preparedBody
+	width  int
+	dark   bool // the theme's; NewTheme makes one theme of each
+}
+
+// preparedBody is one file's highlighted lines, and its rows at the width
+// of the Prepared it is in.
+type preparedBody struct {
+	highlight bool
+	file      preparedFile
+	rows      []string
 }
 
 type preparedFile struct {
-	ready  bool
 	digits int
 	hunks  []preparedHunk
 }
@@ -57,86 +76,98 @@ type preparedLine struct {
 	spans []span
 }
 
-// New returns an empty diff view.
-func New(theme common.Theme) Model {
-	return Model{visible: true, theme: theme, viewport: viewport.New(), collapsed: map[string]bool{}}
+// prepare parses raw, highlights it, and wraps it to width in theme. It
+// takes from prev what does not change: the highlighting of files that are
+// the same, and their rows if the width is too.
+func prepare(raw string, width int, theme *common.Theme, prev Prepared) Prepared {
+	if prev.files != nil && raw == prev.raw && width == prev.width && theme.IsDark == prev.dark {
+		return prev
+	}
+	files := diff.Parse(raw)
+	if files == nil {
+		files = []diff.File{}
+	}
+	p := Prepared{raw: raw, files: files, bodies: make([]preparedBody, len(files)), width: width, dark: theme.IsDark}
+	highlight := totalDiffLines(files) <= maxHighlightedLines
+	before := make(map[string]int, len(prev.files))
+	for i, f := range prev.files {
+		before[f.Path()] = i
+	}
+	for i, f := range files {
+		var b preparedBody
+		if j, ok := before[f.Path()]; ok && prev.dark == theme.IsDark && prev.bodies[j].highlight == highlight && reflect.DeepEqual(prev.files[j], f) {
+			b = prev.bodies[j]
+			if prev.width != width {
+				b.rows = nil
+			}
+		} else {
+			b = preparedBody{highlight: highlight, file: prepareFile(f, theme, highlight)}
+		}
+		if b.rows == nil && width > 0 {
+			b.rows = renderPreparedFileBody(f, b.file, width, theme)
+		}
+		p.bodies[i] = b
+	}
+	return p
 }
 
-// SetVisible marks whether the diff pane is currently on screen. While hidden,
-// SetDiff parses file summaries for stats and issue detection, deferring syntax
-// highlighting and line wrapping until the pane becomes visible again.
+// New returns an empty diff view.
+func New(theme *common.Theme) Model {
+	return Model{visible: true, theme: theme, collapsed: map[string]bool{}}
+}
+
+// SetVisible marks whether the diff pane is currently on screen. While it is
+// hidden, a resize or a new theme leaves the diff alone until it shows.
 func (m Model) SetVisible(visible bool) Model {
 	if m.visible == visible {
 		return m
 	}
 	m.visible = visible
-	if !visible {
-		return m
-	}
-	if m.dirty {
-		return m.rerender()
-	}
-	return m.setContent()
+	return m.show()
 }
 
-// SetDiff shows the diff in raw `git diff` form. Unchanged input is a no-op,
-// so callers can refresh on a timer without re-rendering.
+// Preparer returns a function that prepares a raw diff, in `git diff` form,
+// to be shown by SetPrepared: at m's width, in its theme, and reusing what
+// m's diff has prepared. It may run on any goroutine.
+func (m Model) Preparer() func(raw string) Prepared {
+	width, theme, prev := m.width, m.theme, m.diff
+	return func(raw string) Prepared { return prepare(raw, width, theme, prev) }
+}
+
+// SetPrepared shows a diff made by a Preparer. If the width or theme changed
+// since, it prepares the diff again, here.
+func (m Model) SetPrepared(p Prepared) Model {
+	m.diff = p
+	return m.show()
+}
+
+// SetDiff shows the diff in raw `git diff` form, preparing it here. Use a
+// Preparer for diffs that may be large.
 func (m Model) SetDiff(raw string) Model {
-	if raw == m.raw && m.files != nil {
-		return m
-	}
-	m.raw = raw
-	m.files = diff.Parse(raw)
-	if m.files == nil {
-		m.files = []diff.File{}
-	}
-	m.prepared = nil
-	m.dirty = true
-	if !m.visible {
-		m.lines, m.fileStarts = nil, nil
-		return m
-	}
-	return m.rerender()
+	return m.SetPrepared(m.Preparer()(raw))
 }
 
 // SetSize sets the content area's size.
 func (m Model) SetSize(width, height int) Model {
-	resized := width != m.width
 	m.width, m.height = width, height
-	m.viewport.SetWidth(width)
-	m.viewport.SetHeight(height)
-	if !m.visible {
-		if resized {
-			m.dirty = true
-		}
-		return m
-	}
-	if resized || m.dirty {
-		return m.rerender()
-	}
-	return m.setContent()
+	return m.show()
 }
 
 // SetTheme replaces the theme.
-func (m Model) SetTheme(theme common.Theme) Model {
+func (m Model) SetTheme(theme *common.Theme) Model {
 	m.theme = theme
-	m.prepared = nil
-	m.dirty = true
-	if !m.visible {
-		return m
-	}
-	return m.rerender()
+	return m.show()
 }
 
 // Files returns the parsed files.
-func (m Model) Files() []diff.File { return m.files }
+func (m Model) Files() []diff.File { return m.diff.files }
 
 // CurrentFile returns the index of the file at the top of the view, or -1
 // while the summary is showing.
 func (m Model) CurrentFile() int {
 	current := -1
 	for i, start := range m.fileStarts {
-		if start <= m.viewport.YOffset() {
+		if start <= m.offset {
 			current = i
 		}
 	}
@@ -147,7 +178,7 @@ func (m Model) CurrentFile() int {
 // top of the view as fold does.
 func (m Model) toggle(i, anchor int) Model {
 	collapsed := maps.Clone(m.collapsed)
-	path := m.files[i].Path()
+	path := m.diff.files[i].Path()
 	if collapsed[path] {
 		delete(collapsed, path)
 	} else {
@@ -164,7 +195,7 @@ func (m Model) click(y int) Model {
 	case ok && header:
 		return m.toggle(i, -1)
 	case ok:
-		m.viewport.SetYOffset(m.fileStarts[i])
+		m.scrollTo(m.fileStarts[i])
 	}
 	return m
 }
@@ -186,7 +217,7 @@ func (m Model) fileAt(y int) (file int, header, ok bool) {
 // Clickable reports whether a click on line y of the view acts: on a file's
 // header it folds the file, on its line in the summary it jumps to it.
 func (m Model) Clickable(y int) bool {
-	_, _, ok := m.fileAt(m.viewport.YOffset() + y)
+	_, _, ok := m.fileAt(m.offset + y)
 	return ok
 }
 
@@ -195,46 +226,36 @@ func (m Model) Clickable(y int) bool {
 // shrink or grow. A negative anchor leaves the scroll position alone.
 func (m Model) fold(anchor int, collapsed map[string]bool) Model {
 	m.collapsed = collapsed
-	m.dirty = true
-	m = m.rerender()
+	m = m.show()
 	if anchor >= 0 && anchor < len(m.fileStarts) {
-		m.viewport.SetYOffset(m.fileStarts[anchor])
+		m.scrollTo(m.fileStarts[anchor])
 	}
 	return m
 }
 
-func (m Model) rerender() Model {
-	if !m.visible || m.width <= 0 || m.files == nil {
+// show lays out the prepared diff's cards, first preparing it again if the
+// width or theme changed. While hidden, it does nothing.
+func (m Model) show() Model {
+	if !m.visible || m.width <= 0 || m.diff.files == nil {
 		return m
 	}
-	if len(m.prepared) != len(m.files) {
-		m.prepared = make([]preparedFile, len(m.files))
-	} else {
-		m.prepared = slices.Clone(m.prepared)
+	if m.diff.width != m.width || m.diff.dark != m.theme.IsDark {
+		m.diff = prepare(m.diff.raw, m.width, m.theme, m.diff)
 	}
-	total := -1
-	highlight := false
-	lines := renderSummary(m.files, m.width, m.theme)
-	starts := make([]int, 0, len(m.files))
+	lines := renderSummary(m.diff.files, m.width, m.theme)
+	starts := make([]int, 0, len(m.diff.files))
 	rule := lipgloss.NewStyle().Foreground(m.theme.ColorFaint).Render(strings.Repeat("━", m.width))
-	for i, f := range m.files {
+	for i, f := range m.diff.files {
 		starts = append(starts, len(lines))
 		lines = append(lines, rule, renderFileHeader(f, m.collapsed[f.Path()], m.width, m.theme), rule)
 		if !m.collapsed[f.Path()] {
-			if !m.prepared[i].ready {
-				if total < 0 {
-					total = totalDiffLines(m.files)
-					highlight = total <= maxHighlightedLines
-				}
-				m.prepared[i] = prepareFile(f, m.theme, highlight)
-			}
-			lines = append(lines, renderPreparedFileBody(f, m.prepared[i], m.width, m.theme)...)
+			lines = append(lines, m.diff.bodies[i].rows...)
 		}
 		lines = append(lines, "")
 	}
 	m.lines, m.fileStarts = lines, starts
-	m.dirty = false
-	return m.setContent()
+	m.scrollTo(m.offset)
+	return m
 }
 
 func totalDiffLines(files []diff.File) int {
@@ -247,30 +268,32 @@ func totalDiffLines(files []diff.File) int {
 	return total
 }
 
-// setContent hands the rendered lines to the viewport, padded at the end so
-// that jumping to the last file can scroll its header to the top.
-func (m Model) setContent() Model {
-	lines := m.lines
+// maxOffset is the last line the view can start at. Below the lines is room
+// to scroll the last file's header to the top.
+func (m Model) maxOffset() int {
+	total := len(m.lines)
 	if n := len(m.fileStarts); n > 0 {
-		if pad := m.height - (len(lines) - m.fileStarts[n-1]); pad > 0 {
-			lines = append(lines[:len(lines):len(lines)], make([]string, pad)...)
-		}
+		total = max(total, m.fileStarts[n-1]+m.height)
 	}
-	m.viewport.SetContentLines(lines)
-	return m
+	return max(0, total-m.height)
+}
+
+// scrollTo starts the view at line y, or as near as it can.
+func (m *Model) scrollTo(y int) {
+	m.offset = max(0, min(y, m.maxOffset()))
 }
 
 // Update handles keys while the pane has focus, clicks, and the wheel.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.MouseClickMsg:
-		return m.click(m.viewport.YOffset() + msg.Y), nil
+		return m.click(m.offset + msg.Y), nil
 	case tea.MouseWheelMsg:
 		switch msg.Button {
 		case tea.MouseWheelUp:
-			m.viewport.ScrollUp(3)
+			m.scrollTo(m.offset - 3)
 		case tea.MouseWheelDown:
-			m.viewport.ScrollDown(3)
+			m.scrollTo(m.offset + 3)
 		}
 	case tea.KeyPressMsg:
 		keys := common.Keys.Pane
@@ -281,24 +304,24 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			back := key.Matches(msg, keys.PrevTab)
 			return m, func() tea.Msg { return common.SwitchTabMsg{Back: back} }
 		case key.Matches(msg, keys.Up):
-			m.viewport.ScrollUp(1)
+			m.scrollTo(m.offset - 1)
 		case key.Matches(msg, keys.Down):
-			m.viewport.ScrollDown(1)
+			m.scrollTo(m.offset + 1)
 		case key.Matches(msg, keys.HalfUp):
-			m.viewport.HalfPageUp()
+			m.scrollTo(m.offset - m.height/2)
 		case key.Matches(msg, keys.HalfDown):
-			m.viewport.HalfPageDown()
+			m.scrollTo(m.offset + m.height/2)
 		case key.Matches(msg, keys.Top):
-			m.viewport.GotoTop()
+			m.scrollTo(0)
 		case key.Matches(msg, keys.Bottom):
-			m.viewport.GotoBottom()
+			m.scrollTo(m.maxOffset())
 		case key.Matches(msg, keys.Fold):
 			if i := m.CurrentFile(); i >= 0 {
 				return m.toggle(i, i), nil
 			}
 		case key.Matches(msg, keys.FoldAll):
-			collapsed := make(map[string]bool, len(m.files))
-			for _, f := range m.files {
+			collapsed := make(map[string]bool, len(m.diff.files))
+			for _, f := range m.diff.files {
 				collapsed[f.Path()] = true
 			}
 			return m.fold(max(m.CurrentFile(), 0), collapsed), nil
@@ -306,19 +329,19 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m.fold(m.CurrentFile(), map[string]bool{}), nil
 		case key.Matches(msg, keys.NextFile):
 			for _, start := range m.fileStarts {
-				if start > m.viewport.YOffset() {
-					m.viewport.SetYOffset(start)
+				if start > m.offset {
+					m.scrollTo(start)
 					break
 				}
 			}
 		case key.Matches(msg, keys.PrevFile):
 			target := 0
 			for _, start := range m.fileStarts {
-				if start < m.viewport.YOffset() {
+				if start < m.offset {
 					target = start
 				}
 			}
-			m.viewport.SetYOffset(target)
+			m.scrollTo(target)
 		}
 	}
 	return m, nil
@@ -329,18 +352,19 @@ func (m Model) View() string {
 	if m.width <= 0 || m.height <= 0 {
 		return ""
 	}
-	if len(m.files) == 0 {
+	if len(m.diff.files) == 0 {
 		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
 			m.theme.StyleSubtitle.Render("No changes yet"))
 	}
-	return m.viewport.View()
+	shown := m.lines[min(m.offset, len(m.lines)):min(m.offset+m.height, len(m.lines))]
+	return lipgloss.NewStyle().Width(m.width).Height(m.height).Render(strings.Join(shown, "\n"))
 }
 
 // summaryFiles is the summary line of the first file: a total and a blank
 // line come before it.
 const summaryFiles = 2
 
-func renderSummary(files []diff.File, width int, t common.Theme) []string {
+func renderSummary(files []diff.File, width int, t *common.Theme) []string {
 	added, removed := 0, 0
 	for _, f := range files {
 		added += f.Added
@@ -361,7 +385,7 @@ func renderSummary(files []diff.File, width int, t common.Theme) []string {
 	return append(lines, "")
 }
 
-func renderFileHeader(f diff.File, collapsed bool, width int, t common.Theme) string {
+func renderFileHeader(f diff.File, collapsed bool, width int, t *common.Theme) string {
 	chevron := "▾"
 	if collapsed {
 		chevron = "▸"
@@ -381,8 +405,8 @@ func renderFileHeader(f diff.File, collapsed bool, width int, t common.Theme) st
 	return left + on(lipgloss.NewStyle()).Render(strings.Repeat(" ", gap)) + right + on(lipgloss.NewStyle()).Render(" ")
 }
 
-func prepareFile(f diff.File, t common.Theme, highlight bool) preparedFile {
-	pf := preparedFile{ready: true}
+func prepareFile(f diff.File, t *common.Theme, highlight bool) preparedFile {
+	var pf preparedFile
 	if f.Binary || len(f.Hunks) == 0 {
 		return pf
 	}
@@ -425,7 +449,7 @@ func prepareFile(f diff.File, t common.Theme, highlight bool) preparedFile {
 	return pf
 }
 
-func renderPreparedFileBody(f diff.File, pf preparedFile, width int, t common.Theme) []string {
+func renderPreparedFileBody(f diff.File, pf preparedFile, width int, t *common.Theme) []string {
 	switch {
 	case f.Binary:
 		return []string{t.StyleFaint.Render("  Binary file changed")}
@@ -445,7 +469,7 @@ func renderPreparedFileBody(f diff.File, pf preparedFile, width int, t common.Th
 }
 
 // renderPreparedLine draws one prepared diff line, wrapped to width, as one or more rows.
-func renderPreparedLine(l diff.Line, spans []span, digits, width int, t common.Theme) []string {
+func renderPreparedLine(l diff.Line, spans []span, digits, width int, t *common.Theme) []string {
 	var bg, emphBg, signFg color.Color
 	sign := " "
 	switch l.Kind {
@@ -507,11 +531,11 @@ func renderPath(f diff.File, style lipgloss.Style) string {
 	return style.Render(f.Path())
 }
 
-func statusLetter(f diff.File, t common.Theme) string {
+func statusLetter(f diff.File, t *common.Theme) string {
 	return statusLetterOn(f, t, nil)
 }
 
-func statusLetterOn(f diff.File, t common.Theme, bg color.Color) string {
+func statusLetterOn(f diff.File, t *common.Theme, bg color.Color) string {
 	letter, fg := "M", t.ColorMuted
 	switch f.Status {
 	case diff.Added:
@@ -528,11 +552,11 @@ func statusLetterOn(f diff.File, t common.Theme, bg color.Color) string {
 	return s.Render(letter)
 }
 
-func renderStat(added, removed int, t common.Theme) string {
+func renderStat(added, removed int, t *common.Theme) string {
 	return renderStatOn(added, removed, t, nil)
 }
 
-func renderStatOn(added, removed int, t common.Theme, bg color.Color) string {
+func renderStatOn(added, removed int, t *common.Theme, bg color.Color) string {
 	on := func(fg color.Color) lipgloss.Style {
 		s := lipgloss.NewStyle()
 		if fg != nil {

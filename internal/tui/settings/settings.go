@@ -90,7 +90,7 @@ type Model struct {
 	cfg     config.Config
 	path    string
 	loadErr error
-	theme   common.Theme
+	theme   *common.Theme
 	width   int
 	height  int
 
@@ -111,7 +111,7 @@ type Model struct {
 // New returns the screen editing cfg, which is saved to path. loadErr is the
 // error from loading the file, if it failed; saving is then refused, since
 // it would replace the user's file with defaults.
-func New(cfg config.Config, path string, loadErr error, theme common.Theme) Model {
+func New(cfg config.Config, path string, loadErr error, theme *common.Theme) Model {
 	// The screen edits the built-in profiles in one list with the configured
 	// ones; saving keeps only what differs from the built-ins. A default
 	// agent that names no profile is offered as a command of its own, so it
@@ -136,7 +136,7 @@ func (m Model) SetSize(width, height int) Model {
 }
 
 // SetTheme replaces the theme.
-func (m Model) SetTheme(theme common.Theme) Model {
+func (m Model) SetTheme(theme *common.Theme) Model {
 	m.theme = theme
 	m.input.SetStyles(textinput.DefaultStyles(theme.IsDark))
 	return m

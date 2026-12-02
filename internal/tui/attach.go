@@ -93,22 +93,39 @@ func (m Model) resizeAttachedCmd() tea.Cmd {
 	}
 }
 
-// frameTick schedules the next frame of the attached terminal.
-func (m Model) frameTick() tea.Cmd {
-	id := m.attached.ID
-	return tick(frameInterval, func(time.Time) tea.Msg { return frameTickMsg{id: id} })
+// frameWait waits frameInterval, or reports false at once when ended closes.
+// Tests replace it, as they do tick.
+var frameWait = func(ended <-chan struct{}) bool {
+	timer := time.NewTimer(frameInterval)
+	defer timer.Stop()
+	select {
+	case <-ended:
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
-// frameCmd asks for a frame of the attached terminal.
+// frameCmd waits for the attached terminal to change from the frame shown,
+// asking its server every frameInterval, and returns the new frame, or the
+// error that ends the attachment. An unchanged terminal costs the TUI
+// nothing: no message, so no update and no redraw. It gives up once the
+// attachment ends.
 func (m Model) frameCmd() tea.Cmd {
 	i := m.find(m.attached.ID)
 	if i < 0 {
 		return nil
 	}
 	backend, s, shell := m.backend, m.sessions[i], m.attached.Shell
+	shown, ended := m.attached.Frame(), m.attachEnded
 	return func() tea.Msg {
-		f, err := backend.Frame(s, shell)
-		return frameMsg{id: s.ID, frame: f, err: err}
+		for frameWait(ended) {
+			f, err := backend.Frame(s, shell)
+			if err != nil || f != shown {
+				return frameMsg{id: s.ID, frame: f, err: err}
+			}
+		}
+		return nil
 	}
 }
 
@@ -118,8 +135,15 @@ func (m Model) detach() (tea.Model, tea.Cmd) {
 	m.isAttached = false
 	close(m.inputs)
 	m.inputs = nil
+	close(m.attachEnded)
+	m.attachEnded = nil
 	id, shell := m.attached.ID, m.attached.Shell
-	return m, func() tea.Msg { return attachDoneMsg{id: id, shell: shell} }
+	done := func() tea.Msg { return attachDoneMsg{id: id, shell: shell} }
+	if m.previewPaused {
+		m.previewPaused = false
+		return m, tea.Batch(done, func() tea.Msg { return previewTickMsg{} })
+	}
+	return m, done
 }
 
 // updateAttached handles what the user does while attached: the detach and
@@ -145,9 +169,11 @@ func (m Model) updateAttached(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 			m.attached = m.attached.Scroll(msg)
 			return m, nil, true
 		case m.attached.Frame().Mouse == session.MouseOff:
-			if msg.Button != tea.MouseWheelUp {
+			if msg.Button != tea.MouseWheelUp || m.historyLoading {
+				// One read at a time: a flick of the wheel sends dozens.
 				return m, nil, true
 			}
+			m.historyLoading = true
 			return m, m.attachedHistoryCmd(), true
 		}
 	case tea.MouseMsg, tea.PasteMsg, tea.FocusMsg, tea.BlurMsg:
@@ -155,10 +181,21 @@ func (m Model) updateAttached(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, false
 	}
 	if events := m.attached.Inputs(msg); len(events) > 0 {
-		m.inputs <- events
+		select {
+		case m.inputs <- events:
+		default:
+			// The server takes no input, as a stuck one does not: waiting for
+			// it would stop the TUI, detaching included.
+			cmd := m.setError(errInputDropped)
+			return m, cmd, true
+		}
 	}
 	return m, nil, true
 }
+
+// errInputDropped says the attached terminal's server took too long to take
+// the user's input, which was dropped.
+var errInputDropped = errors.New("Vineyard's server is not taking input: dropped what you typed")
 
 // attachedHistoryLines is how much scrollback the attached terminal shows.
 const attachedHistoryLines = 5000

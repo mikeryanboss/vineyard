@@ -69,7 +69,7 @@ func withGrapes(t *testing.T, m Model, root string) Model {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.grapes, m.grapesErr = g, nil
+	m.grapes, m.grapesErr = &g, nil
 	m = update(m, tea.WindowSizeMsg{Width: 110, Height: 26})
 	m.syncList()
 	return m
@@ -354,7 +354,7 @@ func TestIssues_ChangedIssuesLinkSessionsAfterMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m = update(m, diffMsg{selectedID: "a", hasRaw: true, raw: raw, stats: map[string]git.Stat{"b": stat}})
+	m = update(m, diffMsg{selectedID: "a", hasRaw: true, diff: m.diff.Preparer()(raw), stats: map[string]git.Stat{"b": stat}})
 	if got := m.issuesOf(m.sessions[0]); !slices.Equal(got, []int{7, 8}) {
 		t.Errorf("selected session's issuesOf = %v, want [7 8]", got)
 	}
@@ -442,8 +442,8 @@ func TestIssueTab_FollowsTheDiff(t *testing.T) {
 		t.Fatalf("a session without an issue should say so:\n%s", got)
 	}
 
-	m = update(m, diffMsg{selectedID: "a", hasRaw: true, raw: "diff --git a/.grapes/8/meta.toml b/.grapes/8/meta.toml\n" +
-		"--- a/.grapes/8/meta.toml\n+++ b/.grapes/8/meta.toml\n@@ -1 +1 @@\n-status = 'todo'\n+status = 'done'\n"})
+	m = update(m, diffMsg{selectedID: "a", hasRaw: true, diff: m.diff.Preparer()("diff --git a/.grapes/8/meta.toml b/.grapes/8/meta.toml\n" +
+		"--- a/.grapes/8/meta.toml\n+++ b/.grapes/8/meta.toml\n@@ -1 +1 @@\n-status = 'todo'\n+status = 'done'\n")})
 	if got := screen(m); !strings.Contains(got, "Pick a session") {
 		t.Errorf("the issue tab should show #8, which the diff changed:\n%s", got)
 	}

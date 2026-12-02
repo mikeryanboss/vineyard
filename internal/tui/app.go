@@ -148,8 +148,9 @@ type (
 		// tree is the worktree that subagent works in, when it is not its
 		// session's.
 		tree   string
-		hasRaw bool // whether raw was fetched; paused sessions have no worktree to diff
-		raw    string
+		hasRaw bool // whether the diff was fetched; paused sessions have no worktree to diff
+		// diff is the fetched diff, prepared to show off the UI goroutine.
+		diff   diffview.Prepared
 		rawErr error
 		stats  map[string]git.Stat
 		// branches holds each polled session's checked-out branch, which
@@ -205,8 +206,7 @@ type (
 		session session.Session
 		shell   bool
 	}
-	frameTickMsg struct{ id string }
-	frameMsg     struct {
+	frameMsg struct {
 		id    string
 		frame session.Frame
 		err   error
@@ -298,7 +298,7 @@ type Options struct {
 type Model struct {
 	backend Backend
 	opts    Options
-	theme   common.Theme
+	theme   *common.Theme
 	width   int
 	height  int
 	// attached is the terminal the user is attached to, while isAttached is
@@ -308,6 +308,13 @@ type Model struct {
 	isAttached bool
 	inputs     chan<- []session.Input
 	ran        map[string]bool
+	// attachEnded closes when the attachment ends, which stops asking for
+	// its frames; historyLoading is set while its scrollback is read.
+	attachEnded    chan struct{}
+	historyLoading bool
+	// previewPaused is set when the preview ticks stopped for the
+	// attachment, which detaching restarts.
+	previewPaused bool
 	// unicodeCore reports that the terminal supports DEC mode 2027 (Unicode
 	// grapheme width); Bubble Tea resets it on ReleaseTerminal and does not
 	// re-enable it on RestoreTerminal.
@@ -397,7 +404,7 @@ type Model struct {
 	// grapes is the issue tracker. It runs, and is sent every message vineyard
 	// does not handle, even while hidden, so it keeps itself up to date.
 	// grapesErr is set instead when the repository has none.
-	grapes    embedded.Model
+	grapes    *embedded.Model
 	grapesErr error
 	// issuesOpen shows grapes in place of the whole screen.
 	issuesOpen bool
@@ -445,6 +452,7 @@ func NewModel(backend Backend, sessions []session.Session, opts Options) Model {
 		subagents:     map[string]subagent.List{},
 		fewer:         map[string]bool{},
 		conversations: map[string]subagent.Conversation{},
+		grapes:        &embedded.Model{},
 		startIssue:    opts.Issue,
 	}
 	if opts.ConfigErr != nil {
@@ -455,7 +463,7 @@ func NewModel(backend Backend, sessions []session.Session, opts Options) Model {
 		// Grapes starts dark until the terminal reports its background;
 		// vineyard starts light. Tell grapes what vineyard assumes, so the two
 		// match until the report arrives, which both then follow.
-		m.grapes, _ = opts.Grapes.Update(tea.BackgroundColorMsg{Color: color.White})
+		m.setGrapes(opts.Grapes.Update(tea.BackgroundColorMsg{Color: color.White}))
 	case opts.GrapesErr != nil:
 		m.grapesErr = opts.GrapesErr
 	default:
@@ -720,6 +728,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleMouse(msg.(tea.MouseMsg))
 
 	case previewTickMsg:
+		if m.isAttached {
+			// The attached terminal hides the pane: pause until detaching.
+			m.previewPaused = true
+			return m, nil
+		}
 		next := tick(previewInterval, func(time.Time) tea.Msg { return previewTickMsg{} })
 		if m.tab == tabTerminal {
 			if m.previewLoads > 0 || m.terminal.Scrolling() {
@@ -837,6 +850,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.attached = attached.New(m.theme, s.ID, s.Title, msg.shell, m.opts.Config.StatusBar, m.width, m.height).SetFrame(msg.frame)
 		m.isAttached = true
 		m.ran = map[string]bool{}
+		m.attachEnded = make(chan struct{})
+		m.historyLoading = false
 		inputs := make(chan []session.Input, 256)
 		m.inputs = inputs
 		backend, shell := m.backend, msg.shell
@@ -847,13 +862,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}()
-		return m, tea.Batch(m.resizeAttachedCmd(), m.frameTick())
-
-	case frameTickMsg:
-		if !m.isAttached || msg.id != m.attached.ID {
-			return m, nil
-		}
-		return m, m.frameCmd()
+		return m, tea.Batch(m.resizeAttachedCmd(), m.frameCmd())
 
 	case frameMsg:
 		if !m.isAttached || msg.id != m.attached.ID {
@@ -862,15 +871,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			// The program ended, or its server: the attachment is over.
 			log.Printf("attached terminal of %s: %v", m.attached.ID, msg.err)
-			return m.detach()
+			next, cmd := m.detach()
+			if errors.Is(msg.err, session.ErrTimeout) {
+				nm := next.(Model)
+				errCmd := nm.setError(fmt.Errorf("detached: %w", msg.err))
+				return nm, tea.Batch(cmd, errCmd)
+			}
+			return next, cmd
 		}
 		m.attached = m.attached.SetFrame(msg.frame)
-		return m, m.frameTick()
+		return m, m.frameCmd()
 
 	case attachedHistoryMsg:
 		if !m.isAttached || msg.id != m.attached.ID {
 			return m, nil
 		}
+		m.historyLoading = false
 		if msg.err != nil {
 			return m, m.setError(fmt.Errorf("reading the scrollback: %w", msg.err))
 		}
@@ -900,7 +916,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if msg.selectedID == m.shownID && msg.agent == m.shownAgent && msg.hasRaw && msg.rawErr == nil {
-			m.diff = m.diff.SetDiff(msg.raw)
+			m.diff = m.diff.SetPrepared(msg.diff)
 			m.agentTree = msg.tree
 			if msg.tree == "" {
 				var stat git.Stat

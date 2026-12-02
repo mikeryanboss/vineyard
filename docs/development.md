@@ -80,6 +80,12 @@ before driving the TUI. Each step costs more context than the one before.
      in `Update` or `View`. Each line names its process.
    After an update, agents started by the earlier build run on the server
    of its `protocol`, listed as older, which this build cannot reach.
+
+   When Vineyard stalls, `pkill -USR1 -x vineyard` makes every Vineyard and
+   every server append the stacks of all their goroutines to these logs, and
+   keeps them running. A goroutine blocked for minutes says so
+   (`[chan send, 3 minutes]`), and names what it waits on. Read them in the
+   logs themselves; `vineyard debug` prints only their ends.
 2. **A failing test against the real thing.** The session tests use fake
    multiplexers; the `vterm` tests start real servers (`serverSocket` in
    `client_test.go`). A test that drives the failing path gives a stack trace,

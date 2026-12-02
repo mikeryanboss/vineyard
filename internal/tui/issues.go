@@ -20,6 +20,15 @@ import (
 	"github.com/mikeryanboss/vineyard/internal/tui/dialog"
 )
 
+// setGrapes stores the grapes model g, which a grapes call returned with
+// cmd, and returns cmd. The root model holds grapes by pointer, since it is
+// copied for every message and grapes is large; storing a copy of its own
+// leaves the grapes of older root models as they were.
+func (m *Model) setGrapes(g embedded.Model, cmd tea.Cmd) tea.Cmd {
+	m.grapes = &g
+	return cmd
+}
+
 // updateGrapes passes msg to grapes, when there is one. A grapes reload may
 // change what issues say, so the issue tab is rebuilt then, and only then:
 // rendering markdown takes milliseconds per issue, and most messages grapes
@@ -36,7 +45,7 @@ func (m Model) updateGrapes(msg tea.Msg) (Model, tea.Cmd) {
 		}
 	}
 	var cmd tea.Cmd
-	m.grapes, cmd = m.grapes.Update(msg)
+	cmd = m.setGrapes(m.grapes.Update(msg))
 	if grapesReloaded(msg) {
 		m.refreshIssue()
 	}
@@ -238,6 +247,6 @@ func (m Model) showIssues(s session.Session, ok bool) (tea.Model, tea.Cmd) {
 func (m Model) openIssue(id int) (tea.Model, tea.Cmd) {
 	m.issuesOpen = true
 	var cmd tea.Cmd
-	m.grapes, cmd = m.grapes.OpenIssue(id)
+	cmd = m.setGrapes(m.grapes.OpenIssue(id))
 	return m, cmd
 }

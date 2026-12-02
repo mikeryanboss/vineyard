@@ -14,13 +14,13 @@ import (
 type Model struct {
 	width       int
 	height      int
-	theme       common.Theme
+	theme       *common.Theme
 	placeholder string
 	viewport    viewport.Model
 }
 
 // New returns an empty text view.
-func New(theme common.Theme) Model {
+func New(theme *common.Theme) Model {
 	return Model{theme: theme, viewport: viewport.New()}
 }
 
@@ -33,7 +33,7 @@ func (m Model) SetSize(width, height int) Model {
 }
 
 // SetTheme replaces the theme.
-func (m Model) SetTheme(theme common.Theme) Model {
+func (m Model) SetTheme(theme *common.Theme) Model {
 	m.theme = theme
 	return m
 }

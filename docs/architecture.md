@@ -466,7 +466,13 @@ them.
   `Send` do); a server that lacks a newer field ignores it, so a change that
   must not be ignored is a call of its own. Raise `protocol` only to remove
   or change what is on the wire. `Client.Info` asks `Version` and `List`
-  without that check, for `vineyard debug`.
+  without that check, for `vineyard debug`. A call the server does not
+  answer within `callTimeout` (5 s) fails with `session.ErrTimeout` and is
+  abandoned, so a stopped or stuck server cannot hang a Vineyard: the status
+  poll treats such a session as out of reach, not stopped, and an attachment
+  whose frames time out ends with the error. While attached, input waits in
+  a bounded queue that `Update` never blocks on; when it is full, the input
+  is dropped with an error.
 - **Handing over**: a server replaces itself with a newer executable of its
   protocol, which keeps every agent running (`internal/vterm/handover.go`).
   `Version` replies `Built`, when the server's executable was written. A
@@ -480,7 +486,7 @@ them.
   socket and each pseudo-terminal without close-on-exec, and execs the new
   executable with `VINEYARD_ADOPT` naming the state. `exec` keeps the
   process ID, so the programs stay its children: the successor waits for
-  each with `wait4`. It replays each terminal's output into a fresh emulator
+  each with `wait4`. It replays each terminal's output, all at once, into a fresh emulator
   at the sizes it was written at, drops what the emulator answers to the
   replayed queries (they would reach the program as typed input) up to a
   marker it writes after them, restores the status, and makes the program
@@ -532,19 +538,29 @@ them.
   program's cursor-key mode and brackets pastes when the program asked for
   that. The emulator answers the program's terminal queries itself. One
   goroutine copies both to the program, so none of them may block on `mu`.
+  Everything written to the emulator's input waits until that goroutine
+  reads it, under `mu`, so the goroutine never waits on the program: it
+  queues what the program has not read yet. A program that echoes its input,
+  such as `cat`, stops reading it while its output is unread, and writing a
+  large paste straight to it left the terminal waiting on the program and the
+  program on the terminal.
 - **Attached in the TUI** (`internal/tui/attached`, `internal/vterm/input.go`):
   the TUI draws the terminal the user attaches to itself, full size, with a
   status line under it, and keeps running. It asks the server for a `Frame`
   30 times a second (the rendered screen, the cursor, the mouse reporting and
   focus reports the program asked for), which also sets the TUI's own mouse
-  mode and focus reporting, and sends what the user does as `Input`s, in
+  mode and focus reporting. The asking runs in one command per frame
+  (`frameCmd`), which returns only a frame that differs from the one shown,
+  so an unchanged terminal costs no update and no redraw; meanwhile the
+  preview pane's captures pause until the user detaches. The TUI sends what
+  the user does as `Input`s, in
   order, from one goroutine per attachment. The server encodes each with the
   terminal's emulator for the modes the program set: keys for its cursor-key
   mode, pastes bracketed, the mouse in its encoding (motion only in the modes
   that report it), focus as `ESC [ I` and `ESC [ O`; typed text marks the
   user's draft (Typing Into Agents). The detach and status line keys stay
   with the TUI. The wheel over a program that takes no mouse scrolls its
-  scrollback (`CaptureHistory`) until a key. The status line lists the other
+  scrollback (`CaptureHistory`, one read at a time) until a key. The status line lists the other
   active sessions with the statuses the TUI's own polls keep: blocked (◆),
   running (◑), ready (●), and ready after running during the attachment (✓).
   The terminal takes all rows but the status line's. When a frame fails, as
@@ -718,9 +734,15 @@ them and find the changed words.
 `diffview` renders a file summary, then each file as a card: a heavy rule, a
 header bar with a fold marker, a rule, then old and new line numbers, Chroma syntax highlighting (single lines tokenised alone, and
 switched off above 4000 lines), tinted backgrounds for added and removed lines,
-stronger tints on changed words, and wrapping at word boundaries. The rendered
-lines are cached and rebuilt only when the diff text, width, theme, or fold
-state changes. Files fold individually (`enter`) or all at once (`c`, `e`); fold
+stronger tints on changed words, and wrapping at word boundaries. Highlighting
+and wrapping a large diff takes hundreds of milliseconds, so the diff commands
+do it off the UI goroutine: `Model.Preparer` returns a function that turns the
+fetched text into a `Prepared` diff at the view's width and theme, reusing the
+files that did not change since the last one, and `diffMsg` carries it to
+`SetPrepared`, which only lays out the cards. A resize or theme change
+prepares the shown diff again in place. The view scrolls its lines itself,
+without a viewport, which would measure the width of every line on each
+refresh. Files fold individually (`enter`) or all at once (`c`, `e`); fold
 state is keyed by path and survives diff refreshes.
 
 `enter` on the Diff tab hands the terminal to `diff_command`, run by `sh` in the
@@ -803,6 +825,12 @@ The root model owns sessions, side effects, focus, and layout. Child views own
 rendering and local navigation; they import `tui/common` and plain data types
 (`config`, `session`), never the backend. `tui.Backend` is the single seam to
 the outside world, including saving the config; tests replace it with a fake.
+
+Bubble Tea copies the root model for every message and every frame, so it must
+stay small (`TestModelStaysSmall`). Large parts are held by pointer: the
+theme, which never changes once built and is shared by every view, and the
+grapes model, which `setGrapes` replaces with a copy of its own after each
+grapes call, so older root models keep theirs.
 
 Polling loops schedule their next tick independently of their work and skip a
 round while the previous one is still in flight, so slow git or server calls
