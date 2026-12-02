@@ -148,8 +148,9 @@ type (
 		// tree is the worktree that subagent works in, when it is not its
 		// session's.
 		tree   string
-		hasRaw bool // whether raw was fetched; paused sessions have no worktree to diff
-		raw    string
+		hasRaw bool // whether the diff was fetched; paused sessions have no worktree to diff
+		// diff is the fetched diff, prepared to show off the UI goroutine.
+		diff   diffview.Prepared
 		rawErr error
 		stats  map[string]git.Stat
 		// branches holds each polled session's checked-out branch, which
@@ -913,7 +914,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if msg.selectedID == m.shownID && msg.agent == m.shownAgent && msg.hasRaw && msg.rawErr == nil {
-			m.diff = m.diff.SetDiff(msg.raw)
+			m.diff = m.diff.SetPrepared(msg.diff)
 			m.agentTree = msg.tree
 			if msg.tree == "" {
 				var stat git.Stat

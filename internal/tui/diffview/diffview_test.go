@@ -152,7 +152,7 @@ func TestDiffView_CollapseAndExpandAll(t *testing.T) {
 	m := newView(72, 40)
 	full := len(m.lines)
 	m, _ = m.Update(testutil.Key("c"))
-	if want := len(m.Files()) * 4; len(m.lines)-len(renderSummary(m.files, 72, m.theme)) != want {
+	if want := len(m.Files()) * 4; len(m.lines)-len(renderSummary(m.Files(), 72, m.theme)) != want {
 		t.Errorf("collapsed lines = %d, want summary + %d (rule, header, rule, blank per file)", len(m.lines), want)
 	}
 	m, _ = m.Update(testutil.Key("e"))
@@ -180,13 +180,13 @@ func TestDiffView_ClicksFollowTheSummaryAndFoldHeaders(t *testing.T) {
 	if m.CurrentFile() != 1 {
 		t.Fatalf("a click on the summary's second file scrolled to file %d", m.CurrentFile())
 	}
-	offset := m.viewport.YOffset()
+	offset := m.offset
 	m, _ = m.Update(tea.MouseClickMsg{X: 3, Y: 1}) // its header, below the rule
 	if view := ansi.Strip(m.View()); !strings.Contains(view, "▸ A docs/auth.md") || strings.Contains(view, "# Authentication") {
 		t.Errorf("a click on the header should fold the file:\n%s", view)
 	}
-	if m.viewport.YOffset() != offset {
-		t.Errorf("folding by click moved the view from %d to %d", offset, m.viewport.YOffset())
+	if m.offset != offset {
+		t.Errorf("folding by click moved the view from %d to %d", offset, m.offset)
 	}
 	m, _ = m.Update(tea.MouseClickMsg{X: 3, Y: 1})
 	if view := ansi.Strip(m.View()); !strings.Contains(view, "# Authentication") {
@@ -197,14 +197,14 @@ func TestDiffView_ClicksFollowTheSummaryAndFoldHeaders(t *testing.T) {
 	}
 }
 
-func TestDiffView_DefersRenderUntilVisibleAndCachesAcrossResizes(t *testing.T) {
+func TestDiffView_DefersLayoutUntilVisibleAndCachesAcrossResizes(t *testing.T) {
 	theme := common.NewTheme(true)
 	hidden := New(theme).SetVisible(false).SetSize(72, 40).SetDiff(sampleDiff)
 	if len(hidden.Files()) != 3 {
 		t.Fatalf("hidden SetDiff parsed %d files, want 3", len(hidden.Files()))
 	}
 	if len(hidden.lines) != 0 {
-		t.Fatalf("hidden SetDiff rendered %d lines eagerly, want 0", len(hidden.lines))
+		t.Fatalf("hidden SetDiff laid out %d lines eagerly, want 0", len(hidden.lines))
 	}
 
 	shown := hidden.SetVisible(true)
@@ -214,12 +214,47 @@ func TestDiffView_DefersRenderUntilVisibleAndCachesAcrossResizes(t *testing.T) {
 	}
 
 	narrow := shown.SetSize(44, 44)
-	if !narrow.prepared[0].ready {
-		t.Fatal("prepared file cache should be populated")
+	if firstSpans(narrow) != firstSpans(shown) {
+		t.Fatal("a resize highlighted the diff again instead of reusing its highlighting")
 	}
 	wantNarrow := newView(44, 44)
 	if narrow.View() != wantNarrow.View() {
 		t.Fatalf("resized view differs from fresh render")
+	}
+}
+
+// firstSpans returns the first highlighted span of m's first file, by
+// address, to tell whether two views share their highlighting.
+func firstSpans(m Model) *span {
+	return &m.diff.bodies[0].file.hunks[0].lines[0].spans[0]
+}
+
+// The TUI prepares diffs off its UI goroutine, from the view as it was when
+// the diff was fetched. What it shows must not depend on that.
+func TestDiffView_PreparedOffTheUIGoroutine(t *testing.T) {
+	m := newView(72, 40)
+	edited := strings.Replace(sampleDiff, "page that asked", "page that wanted", 1)
+	prepared := m.Preparer()(edited)
+	shown := m.SetPrepared(prepared)
+	if got, want := shown.View(), newView(72, 40).SetDiff(edited).View(); got != want {
+		t.Fatal("a prepared diff shows differently from one set directly")
+	}
+	if &shown.diff.bodies[1].rows[0] != &prepared.bodies[1].rows[0] {
+		t.Error("showing a diff prepared at the view's width and theme prepared it again")
+	}
+	if prepared.bodies[0].rows == nil || &prepared.bodies[0].rows[0] != &m.diff.bodies[0].rows[0] {
+		t.Error("preparing a diff in which only one file changed did not reuse the other files' rows")
+	}
+	if &prepared.bodies[1].rows[0] == &m.diff.bodies[1].rows[0] {
+		t.Error("preparing a diff reused the rows of the file that changed")
+	}
+
+	// The pane resized and the theme changed while the diff was prepared.
+	stale := m.Preparer()(edited)
+	got := m.SetSize(50, 40).SetTheme(common.NewTheme(false)).SetPrepared(stale).View()
+	want := New(common.NewTheme(false)).SetSize(50, 40).SetDiff(edited).View()
+	if got != want {
+		t.Fatal("a diff prepared at another width and theme shows differently from a fresh one")
 	}
 }
 
