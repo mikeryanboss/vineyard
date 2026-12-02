@@ -29,7 +29,7 @@ type Model struct {
 	width      int
 	height     int
 	visible    bool
-	theme      common.Theme
+	theme      *common.Theme
 	diff       Prepared
 	lines      []string
 	fileStarts []int           // rendered line index of each file's card
@@ -79,7 +79,7 @@ type preparedLine struct {
 // prepare parses raw, highlights it, and wraps it to width in theme. It
 // takes from prev what does not change: the highlighting of files that are
 // the same, and their rows if the width is too.
-func prepare(raw string, width int, theme common.Theme, prev Prepared) Prepared {
+func prepare(raw string, width int, theme *common.Theme, prev Prepared) Prepared {
 	if prev.files != nil && raw == prev.raw && width == prev.width && theme.IsDark == prev.dark {
 		return prev
 	}
@@ -112,7 +112,7 @@ func prepare(raw string, width int, theme common.Theme, prev Prepared) Prepared 
 }
 
 // New returns an empty diff view.
-func New(theme common.Theme) Model {
+func New(theme *common.Theme) Model {
 	return Model{visible: true, theme: theme, collapsed: map[string]bool{}}
 }
 
@@ -154,7 +154,7 @@ func (m Model) SetSize(width, height int) Model {
 }
 
 // SetTheme replaces the theme.
-func (m Model) SetTheme(theme common.Theme) Model {
+func (m Model) SetTheme(theme *common.Theme) Model {
 	m.theme = theme
 	return m.show()
 }
@@ -364,7 +364,7 @@ func (m Model) View() string {
 // line come before it.
 const summaryFiles = 2
 
-func renderSummary(files []diff.File, width int, t common.Theme) []string {
+func renderSummary(files []diff.File, width int, t *common.Theme) []string {
 	added, removed := 0, 0
 	for _, f := range files {
 		added += f.Added
@@ -385,7 +385,7 @@ func renderSummary(files []diff.File, width int, t common.Theme) []string {
 	return append(lines, "")
 }
 
-func renderFileHeader(f diff.File, collapsed bool, width int, t common.Theme) string {
+func renderFileHeader(f diff.File, collapsed bool, width int, t *common.Theme) string {
 	chevron := "▾"
 	if collapsed {
 		chevron = "▸"
@@ -405,7 +405,7 @@ func renderFileHeader(f diff.File, collapsed bool, width int, t common.Theme) st
 	return left + on(lipgloss.NewStyle()).Render(strings.Repeat(" ", gap)) + right + on(lipgloss.NewStyle()).Render(" ")
 }
 
-func prepareFile(f diff.File, t common.Theme, highlight bool) preparedFile {
+func prepareFile(f diff.File, t *common.Theme, highlight bool) preparedFile {
 	var pf preparedFile
 	if f.Binary || len(f.Hunks) == 0 {
 		return pf
@@ -449,7 +449,7 @@ func prepareFile(f diff.File, t common.Theme, highlight bool) preparedFile {
 	return pf
 }
 
-func renderPreparedFileBody(f diff.File, pf preparedFile, width int, t common.Theme) []string {
+func renderPreparedFileBody(f diff.File, pf preparedFile, width int, t *common.Theme) []string {
 	switch {
 	case f.Binary:
 		return []string{t.StyleFaint.Render("  Binary file changed")}
@@ -469,7 +469,7 @@ func renderPreparedFileBody(f diff.File, pf preparedFile, width int, t common.Th
 }
 
 // renderPreparedLine draws one prepared diff line, wrapped to width, as one or more rows.
-func renderPreparedLine(l diff.Line, spans []span, digits, width int, t common.Theme) []string {
+func renderPreparedLine(l diff.Line, spans []span, digits, width int, t *common.Theme) []string {
 	var bg, emphBg, signFg color.Color
 	sign := " "
 	switch l.Kind {
@@ -531,11 +531,11 @@ func renderPath(f diff.File, style lipgloss.Style) string {
 	return style.Render(f.Path())
 }
 
-func statusLetter(f diff.File, t common.Theme) string {
+func statusLetter(f diff.File, t *common.Theme) string {
 	return statusLetterOn(f, t, nil)
 }
 
-func statusLetterOn(f diff.File, t common.Theme, bg color.Color) string {
+func statusLetterOn(f diff.File, t *common.Theme, bg color.Color) string {
 	letter, fg := "M", t.ColorMuted
 	switch f.Status {
 	case diff.Added:
@@ -552,11 +552,11 @@ func statusLetterOn(f diff.File, t common.Theme, bg color.Color) string {
 	return s.Render(letter)
 }
 
-func renderStat(added, removed int, t common.Theme) string {
+func renderStat(added, removed int, t *common.Theme) string {
 	return renderStatOn(added, removed, t, nil)
 }
 
-func renderStatOn(added, removed int, t common.Theme, bg color.Color) string {
+func renderStatOn(added, removed int, t *common.Theme, bg color.Color) string {
 	on := func(fg color.Color) lipgloss.Style {
 		s := lipgloss.NewStyle()
 		if fg != nil {

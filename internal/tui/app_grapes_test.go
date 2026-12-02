@@ -69,7 +69,7 @@ func withGrapes(t *testing.T, m Model, root string) Model {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.grapes, m.grapesErr = g, nil
+	m.grapes, m.grapesErr = &g, nil
 	m = update(m, tea.WindowSizeMsg{Width: 110, Height: 26})
 	m.syncList()
 	return m

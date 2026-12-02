@@ -57,9 +57,11 @@ type fakeBackend struct {
 	mouse    session.MouseReporting
 	frameErr error
 	inputs   []session.Input
-	tools    []*exec.Cmd // diff tools built
-	opened   [][2]int    // position and total of each subagent opened
-	openErr  error
+	// inputHeld, while open, holds every Input, as a stuck server does.
+	inputHeld chan struct{}
+	tools     []*exec.Cmd // diff tools built
+	opened    [][2]int    // position and total of each subagent opened
+	openErr   error
 	// conversation is what every Claude session's transcripts say, and
 	// events each subagent's transcript, by ID.
 	conversation  subagent.Conversation
@@ -173,6 +175,12 @@ func (f *fakeBackend) Frame(s session.Session, shell bool) (session.Frame, error
 }
 
 func (f *fakeBackend) Input(s session.Session, shell bool, events []session.Input) error {
+	f.mu.Lock()
+	held := f.inputHeld
+	f.mu.Unlock()
+	if held != nil {
+		<-held
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.inputs = append(f.inputs, events...)
@@ -382,6 +390,7 @@ func newTestModel(t *testing.T, sessions []session.Session) (Model, *fakeBackend
 	t.Helper()
 	// Timers never fire in tests; each test sends tick messages itself.
 	tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
+	frameWait = func(<-chan struct{}) bool { return false }
 	backend := &fakeBackend{screen: "✻ Thinking…\n\n> fix the redirect", diff: sampleDiff, file: slices.Clone(sessions)}
 	m := NewModel(backend, sessions, Options{
 		Config:     config.Config{DefaultProgram: "claude", BranchPrefix: "test/", WorktreeDir: ".vineyard/worktrees", List: config.DefaultList()},
@@ -2022,6 +2031,26 @@ func TestApp_AgentOnAnOlderMultiplexerKeepsRunning(t *testing.T) {
 	}
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "older Vineyard multiplexer") {
 		t.Errorf("the preview does not say why it is blank:\n%s", view)
+	}
+}
+
+// A server that does not answer in time leaves its agents running: a timed-out
+// capture is no sign the agent ended, and the next status tick polls again.
+func TestApp_TimedOutCaptureKeepsTheAgentRunning(t *testing.T) {
+	m, backend := newTestModel(t, testutil.Sessions())
+	backend.captureErr = fmt.Errorf("Terminals.Capture: %w", session.ErrTimeout)
+	before := statusOf(m, m.sessions[0].ID)
+	m = send(m, statusTickMsg{})
+	if got := statusOf(m, m.sessions[0].ID); got != before {
+		t.Errorf("status = %s, want %s, as before", got, before)
+	}
+	if m.statusInFlight {
+		t.Fatal("the poll that timed out is still in flight")
+	}
+	polls := backend.polls
+	m = send(m, statusTickMsg{})
+	if backend.polls != polls+1 {
+		t.Error("the next status tick did not poll again")
 	}
 }
 

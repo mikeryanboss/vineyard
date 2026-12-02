@@ -92,7 +92,7 @@ type Model struct {
 	visible     bool
 	focused     bool
 	dirty       bool
-	theme       common.Theme
+	theme       *common.Theme
 	cfg         config.RecapConfig
 	mode        viewMode
 	placeholder string
@@ -112,7 +112,7 @@ type Model struct {
 }
 
 // New returns an empty recap view with default recap settings.
-func New(theme common.Theme) Model {
+func New(theme *common.Theme) Model {
 	return Model{
 		visible:  true,
 		theme:    theme,
@@ -202,7 +202,7 @@ func (m Model) SetSize(width, height int) Model {
 }
 
 // SetTheme replaces the theme.
-func (m Model) SetTheme(theme common.Theme) Model {
+func (m Model) SetTheme(theme *common.Theme) Model {
 	m.theme = theme
 	if m.mode == modeRecap {
 		m.dirty = true
@@ -809,7 +809,7 @@ type renderedChip struct {
 	action chipAction
 }
 
-func renderHeaderBar(title string, entries []recap.Entry, stateOf func(recap.Entry) entryState, width int, t common.Theme) ([]string, []chipSpan) {
+func renderHeaderBar(title string, entries []recap.Entry, stateOf func(recap.Entry) entryState, width int, t *common.Theme) ([]string, []chipSpan) {
 	inner := max(1, width-2)
 	var lines []string
 	if title != "" {
@@ -945,7 +945,7 @@ func renderHeaderBar(title string, entries []recap.Entry, stateOf func(recap.Ent
 	return lines, spans
 }
 
-func renderEntries(entries []recap.Entry, stateOf func(recap.Entry) entryState, cursor int, focused bool, width int, t common.Theme) ([]string, []entrySpan) {
+func renderEntries(entries []recap.Entry, stateOf func(recap.Entry) entryState, cursor int, focused bool, width int, t *common.Theme) ([]string, []entrySpan) {
 	inner := max(1, width-2)
 	accentFg := t.ColorAccent
 	readyFg := t.StatusColor(session.StatusReady)
@@ -1024,7 +1024,7 @@ func renderEntries(entries []recap.Entry, stateOf func(recap.Entry) entryState, 
 	return lines, spans
 }
 
-func renderEntryHeader(e recap.Entry, collapsed bool, width int, bg, accentFg, readyFg color.Color, t common.Theme) string {
+func renderEntryHeader(e recap.Entry, collapsed bool, width int, bg, accentFg, readyFg color.Color, t *common.Theme) string {
 	on := func(fg color.Color, bold bool) lipgloss.Style {
 		s := lipgloss.NewStyle()
 		if fg != nil {
