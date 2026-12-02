@@ -1,6 +1,6 @@
 title = 'Dump goroutine stacks on SIGUSR1 to diagnose stalls'
-status = 'todo'
+status = 'done'
 priority = 'high'
 labels = ['diagnostics', 'tui', 'vterm']
 created = 2026-12-02T15:17:00Z
-updated = 2026-12-02T15:19:00Z
+updated = 2026-12-02T15:26:00Z

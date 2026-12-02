@@ -10,8 +10,8 @@ The investigation could not reproduce the reported stall when leaving an attache
 - Document it in `docs/development.md`'s debugging section: `pkill -USR1 -x vineyard`, then `vineyard debug` or the log files.
 
 ## Acceptance Criteria
-- [ ] Sending SIGUSR1 to a running TUI and to its server appends goroutine stacks to each log, and both keep running.
-- [ ] The debugging docs say how.
+- [x] Sending SIGUSR1 to a running TUI and to its server appends goroutine stacks to each log, and both keep running.
+- [x] The debugging docs say how.
 
 ## Verify
 Run from the worktree root, with a driven Vineyard (`scripts/drive`):
