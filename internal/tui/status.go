@@ -50,7 +50,9 @@ func (m Model) statusCmd() tea.Cmd {
 				for i := range jobs {
 					s := active[i]
 					screen, err := backend.Capture(s)
-					if errors.Is(err, session.ErrOlderMultiplexer) {
+					if errors.Is(err, session.ErrOlderMultiplexer) || errors.Is(err, session.ErrTimeout) {
+						// Out of reach, not gone: a server that does not
+						// answer may still run the agent.
 						results[i] = screenStatus{id: s.ID, unreachable: true}
 						continue
 					}

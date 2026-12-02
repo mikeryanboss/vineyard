@@ -93,6 +93,10 @@ var ErrNoTyping = errors.New("this agent runs on an older Vineyard server, which
 // to by handing them the user's terminal.
 var ErrNoFrames = errors.New("this server draws no frames")
 
+// ErrTimeout is the error of a call its server did not answer in time, as a
+// stopped or stuck server does not. The terminal may still exist.
+var ErrTimeout = errors.New("Vineyard's server did not answer in time")
+
 // Frame is what a Vineyard needs to draw a terminal it is attached to.
 type Frame struct {
 	// Screen is the visible screen, with colours as escape sequences.

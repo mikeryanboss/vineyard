@@ -456,3 +456,68 @@ func TestAttachThroughServersExecutable(t *testing.T) {
 		t.Fatal("the attachment did not end on the detach key")
 	}
 }
+
+// fakeStuckServer speaks this build's protocol, but its Capture never
+// answers until release closes, as a server stuck on one terminal does not.
+type fakeStuckServer struct{ release chan struct{} }
+
+func (fakeStuckServer) Version(_ struct{}, reply *VersionReply) error {
+	*reply = VersionReply{Protocol: protocol, PID: 4444}
+	return nil
+}
+
+func (s fakeStuckServer) Capture(name string, reply *string) error {
+	<-s.release
+	*reply = "late:" + name
+	return nil
+}
+
+func (fakeStuckServer) Exists(name string, reply *bool) error {
+	*reply = true
+	return nil
+}
+
+// A call the server does not answer fails with session.ErrTimeout instead
+// of hanging its caller, and leaves the connection to the server working,
+// also once the late answer arrives.
+func TestUnansweredCallTimesOut(t *testing.T) {
+	defer func(d time.Duration) { callTimeout = d }(callTimeout)
+	callTimeout = 50 * time.Millisecond
+	socket := filepath.Join(t.TempDir(), "s")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	server := fakeStuckServer{release: make(chan struct{})}
+	calls := rpc.NewServer()
+	calls.RegisterName("Terminals", server)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			conn.Read(make([]byte, 1))
+			go calls.ServeConn(conn)
+		}
+	}()
+	c := NewClient(socket)
+	defer c.Close()
+	start := time.Now()
+	screen, err := c.Capture("a")
+	if !errors.Is(err, session.ErrTimeout) || screen != "" {
+		t.Errorf("Capture = %q, %v; want a timeout", screen, err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("the timed-out call took %v", took)
+	}
+	if !c.Exists("a") {
+		t.Error("a call after the timeout failed")
+	}
+	close(server.release)
+	time.Sleep(20 * time.Millisecond) // the late answer arrives
+	if !c.Exists("a") {
+		t.Error("a call after the late answer failed")
+	}
+}

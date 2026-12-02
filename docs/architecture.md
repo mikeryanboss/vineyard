@@ -463,7 +463,13 @@ them.
   `Send` do); a server that lacks a newer field ignores it, so a change that
   must not be ignored is a call of its own. Raise `protocol` only to remove
   or change what is on the wire. `Client.Info` asks `Version` and `List`
-  without that check, for `vineyard debug`.
+  without that check, for `vineyard debug`. A call the server does not
+  answer within `callTimeout` (5 s) fails with `session.ErrTimeout` and is
+  abandoned, so a stopped or stuck server cannot hang a Vineyard: the status
+  poll treats such a session as out of reach, not stopped, and an attachment
+  whose frames time out ends with the error. While attached, input waits in
+  a bounded queue that `Update` never blocks on; when it is full, the input
+  is dropped with an error.
 - **Handing over**: a server replaces itself with a newer executable of its
   protocol, which keeps every agent running (`internal/vterm/handover.go`).
   `Version` replies `Built`, when the server's executable was written. A

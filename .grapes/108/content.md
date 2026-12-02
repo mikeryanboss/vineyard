@@ -13,14 +13,15 @@ The investigation reproduced the server side of this (#106) and timed a healthy 
 ## Context
 - Give every RPC a deadline. Most calls answer in milliseconds; choose a timeout that is generous for the slow ones (starting a program, capture of 5,000 lines of history, handover) and report a timed-out call as an error, which the TUI already shows and logs. Measure the slowest legitimate calls before choosing.
 - Bound the attached input queue without blocking `Update`: when it is full, drop the inputs and show an error, or merge pending batches; never wait.
-- Re-check that every in-flight flag is cleared on the error path, so a timed-out call lets the next poll start.
+- Re-check that every in-flight flag is cleared on the error path, so a timed-out call lets the next poll start. With deadlines, every command returns its message, so the shared flags clear within the timeout; per-session flags are not needed.
+- A timed-out capture is no sign the agent ended: the status poll must not mark its session stopped, as it does for other capture errors.
 - Out of scope: the server-side deadlock (#106).
 
 ## Acceptance Criteria
-- [ ] A test with a backend whose calls never return shows that `Update` returns promptly for keys while attached, that the detach key detaches, and that quit quits.
-- [ ] A test shows that a client call to a server that accepts but never answers fails with a timeout error.
-- [ ] After a timed-out status poll, the next status tick starts a new poll.
-- [ ] Driven in tmux with a server stopped by `kill -STOP`, Vineyard stays responsive: the status line shows an error and detach and quit work. Screenshot in the PR.
+- [x] A test with a backend whose calls never return shows that `Update` returns promptly for keys while attached, that the detach key detaches, and that quit quits.
+- [x] A test shows that a client call to a server that accepts but never answers fails with a timeout error.
+- [x] After a timed-out status poll, the next status tick starts a new poll.
+- [x] Driven in tmux with a server stopped by `kill -STOP`, Vineyard stays responsive: the status line shows an error and detach and quit work. Screenshot in the PR.
 
 ## Verify
 Run from the worktree root:
