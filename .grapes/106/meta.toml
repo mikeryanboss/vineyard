@@ -1,0 +1,6 @@
+title = 'Server deadlocks when a program reads a paste slower than it arrives'
+status = 'todo'
+priority = 'urgent'
+labels = ['bug', 'performance', 'vterm']
+created = 2026-12-02T15:17:00Z
+updated = 2026-12-02T15:19:00Z
