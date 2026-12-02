@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mikeryanboss/vineyard/internal/logfile"
 	"github.com/mikeryanboss/vineyard/internal/session"
 )
 
@@ -86,6 +87,7 @@ func SocketPath(name string) (string, error) {
 func Serve(socket string) error {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	log.SetPrefix(fmt.Sprintf("[%d] ", os.Getpid()))
+	logfile.StacksOnSIGUSR1()
 	d := &daemon{socket: socket, terminals: New(), stopped: make(chan struct{})}
 	d.terminals.exited = d.exited
 	exe, err := os.Executable()
