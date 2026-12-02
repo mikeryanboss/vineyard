@@ -1,6 +1,6 @@
 title = 'The TUI redraws 80 times a second while attached'
-status = 'todo'
+status = 'done'
 priority = 'high'
 labels = ['performance', 'tui']
 created = 2026-12-02T15:17:00Z
-updated = 2026-12-02T15:19:00Z
+updated = 2026-12-02T15:33:00Z

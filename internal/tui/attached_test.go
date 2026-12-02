@@ -116,8 +116,80 @@ func TestApp_AttachmentEndsWithTheTerminal(t *testing.T) {
 	backend.draws = true
 	m = keys(m, "o")
 	backend.frameErr = errors.New("terminal not found")
-	m = send(m, frameTickMsg{id: m.attached.ID})
+	m = send(m, framesAfter(t, m, 1))
 	if m.isAttached {
 		t.Error("the attachment should end with its terminal")
+	}
+}
+
+// framesAfter runs the attached terminal's frame command, letting it ask the
+// server polls times, and returns its message: nil when the frame stayed.
+func framesAfter(t *testing.T, m Model, polls int) tea.Msg {
+	t.Helper()
+	defer func(wait func(<-chan struct{}) bool) { frameWait = wait }(frameWait)
+	frameWait = func(<-chan struct{}) bool {
+		polls--
+		return polls >= 0
+	}
+	cmd := m.frameCmd()
+	if cmd == nil {
+		t.Fatal("no frame command while attached")
+	}
+	return cmd()
+}
+
+// While attached, Vineyard does work only when the terminal changes: an
+// unchanged frame sends no message, so nothing updates or redraws; the
+// preview, hidden behind the terminal, is not captured; and a burst of the
+// wheel reads the scrollback once.
+func TestApp_AttachedTerminalCostsNothingUnchanged(t *testing.T) {
+	m, backend := newTestModel(t, testutil.Sessions())
+	backend.draws = true
+	backend.screen = "agent screen"
+	m = keys(m, "o")
+	if msg := framesAfter(t, m, 5); msg != nil {
+		t.Errorf("an unchanged terminal sent %T", msg)
+	}
+	backend.mu.Lock()
+	backend.screen = "agent screen, changed"
+	backend.mu.Unlock()
+	msg, ok := framesAfter(t, m, 5).(frameMsg)
+	if !ok || msg.frame.Screen != "agent screen, changed" {
+		t.Fatalf("a changed terminal sent %+v, want its frame", msg)
+	}
+	m = update(m, msg)
+	if !strings.HasPrefix(screen(m), "agent screen, changed") {
+		t.Errorf("the changed frame is not shown:\n%s", screen(m))
+	}
+
+	next, cmd := m.Update(previewTickMsg{})
+	m = next.(Model)
+	if cmd != nil {
+		t.Error("the preview ticked on behind the attached terminal")
+	}
+
+	reads := 0
+	for range 10 {
+		next, cmd := m.Update(tea.MouseWheelMsg{X: 3, Y: 2, Button: tea.MouseWheelUp})
+		m = next.(Model)
+		if cmd != nil {
+			reads++
+		}
+	}
+	if reads != 1 {
+		t.Errorf("10 wheel-ups started %d scrollback reads, want 1", reads)
+	}
+
+	next, cmd = m.Update(testutil.Key("ctrl+q"))
+	m = next.(Model)
+	restarted := false
+	if batch, ok := cmd().(tea.BatchMsg); ok {
+		for _, c := range batch {
+			_, tick := c().(previewTickMsg)
+			restarted = restarted || tick
+		}
+	}
+	if m.isAttached || !restarted {
+		t.Error("detaching should restart the preview ticks")
 	}
 }
