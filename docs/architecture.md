@@ -546,14 +546,18 @@ them.
   status line under it, and keeps running. It asks the server for a `Frame`
   30 times a second (the rendered screen, the cursor, the mouse reporting and
   focus reports the program asked for), which also sets the TUI's own mouse
-  mode and focus reporting, and sends what the user does as `Input`s, in
+  mode and focus reporting. The asking runs in one command per frame
+  (`frameCmd`), which returns only a frame that differs from the one shown,
+  so an unchanged terminal costs no update and no redraw; meanwhile the
+  preview pane's captures pause until the user detaches. The TUI sends what
+  the user does as `Input`s, in
   order, from one goroutine per attachment. The server encodes each with the
   terminal's emulator for the modes the program set: keys for its cursor-key
   mode, pastes bracketed, the mouse in its encoding (motion only in the modes
   that report it), focus as `ESC [ I` and `ESC [ O`; typed text marks the
   user's draft (Typing Into Agents). The detach and status line keys stay
   with the TUI. The wheel over a program that takes no mouse scrolls its
-  scrollback (`CaptureHistory`) until a key. The status line lists the other
+  scrollback (`CaptureHistory`, one read at a time) until a key. The status line lists the other
   active sessions with the statuses the TUI's own polls keep: blocked (◆),
   running (◑), ready (●), and ready after running during the attachment (✓).
   The terminal takes all rows but the status line's. When a frame fails, as

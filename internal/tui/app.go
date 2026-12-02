@@ -205,8 +205,7 @@ type (
 		session session.Session
 		shell   bool
 	}
-	frameTickMsg struct{ id string }
-	frameMsg     struct {
+	frameMsg struct {
 		id    string
 		frame session.Frame
 		err   error
@@ -308,6 +307,13 @@ type Model struct {
 	isAttached bool
 	inputs     chan<- []session.Input
 	ran        map[string]bool
+	// attachEnded closes when the attachment ends, which stops asking for
+	// its frames; historyLoading is set while its scrollback is read.
+	attachEnded    chan struct{}
+	historyLoading bool
+	// previewPaused is set when the preview ticks stopped for the
+	// attachment, which detaching restarts.
+	previewPaused bool
 	// unicodeCore reports that the terminal supports DEC mode 2027 (Unicode
 	// grapheme width); Bubble Tea resets it on ReleaseTerminal and does not
 	// re-enable it on RestoreTerminal.
@@ -719,6 +725,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleMouse(msg.(tea.MouseMsg))
 
 	case previewTickMsg:
+		if m.isAttached {
+			// The attached terminal hides the pane: pause until detaching.
+			m.previewPaused = true
+			return m, nil
+		}
 		next := tick(previewInterval, func(time.Time) tea.Msg { return previewTickMsg{} })
 		if m.tab == tabTerminal {
 			if m.previewLoads > 0 || m.terminal.Scrolling() {
@@ -836,6 +847,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.attached = attached.New(m.theme, s.ID, s.Title, msg.shell, m.opts.Config.StatusBar, m.width, m.height).SetFrame(msg.frame)
 		m.isAttached = true
 		m.ran = map[string]bool{}
+		m.attachEnded = make(chan struct{})
+		m.historyLoading = false
 		inputs := make(chan []session.Input, 256)
 		m.inputs = inputs
 		backend, shell := m.backend, msg.shell
@@ -846,13 +859,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}()
-		return m, tea.Batch(m.resizeAttachedCmd(), m.frameTick())
-
-	case frameTickMsg:
-		if !m.isAttached || msg.id != m.attached.ID {
-			return m, nil
-		}
-		return m, m.frameCmd()
+		return m, tea.Batch(m.resizeAttachedCmd(), m.frameCmd())
 
 	case frameMsg:
 		if !m.isAttached || msg.id != m.attached.ID {
@@ -870,12 +877,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return next, cmd
 		}
 		m.attached = m.attached.SetFrame(msg.frame)
-		return m, m.frameTick()
+		return m, m.frameCmd()
 
 	case attachedHistoryMsg:
 		if !m.isAttached || msg.id != m.attached.ID {
 			return m, nil
 		}
+		m.historyLoading = false
 		if msg.err != nil {
 			return m, m.setError(fmt.Errorf("reading the scrollback: %w", msg.err))
 		}

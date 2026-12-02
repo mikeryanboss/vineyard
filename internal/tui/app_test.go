@@ -390,6 +390,7 @@ func newTestModel(t *testing.T, sessions []session.Session) (Model, *fakeBackend
 	t.Helper()
 	// Timers never fire in tests; each test sends tick messages itself.
 	tick = func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil }
+	frameWait = func(<-chan struct{}) bool { return false }
 	backend := &fakeBackend{screen: "✻ Thinking…\n\n> fix the redirect", diff: sampleDiff, file: slices.Clone(sessions)}
 	m := NewModel(backend, sessions, Options{
 		Config:     config.Config{DefaultProgram: "claude", BranchPrefix: "test/", WorktreeDir: ".vineyard/worktrees", List: config.DefaultList()},
