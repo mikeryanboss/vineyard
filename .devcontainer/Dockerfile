@@ -2,7 +2,7 @@
 
 # Vineyard requires Git >= 2.48 for `git worktree add/repair --relative-paths`.
 # Build Git from upstream source so the requirement holds regardless of Debian's apt version.
-FROM mcr.microsoft.com/devcontainers/go:1.25-trixie AS git-builder
+FROM mcr.microsoft.com/devcontainers/go:1.26-trixie AS git-builder
 ARG GIT_VERSION=2.49.0
 RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && apt-get install -y --no-install-recommends \
@@ -20,7 +20,7 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && make -C /tmp/git-src -j"$(nproc)" prefix=/usr/local NO_TCLTK=YesPlease all \
     && make -C /tmp/git-src DESTDIR=/opt/git prefix=/usr/local NO_TCLTK=YesPlease install
 
-FROM mcr.microsoft.com/devcontainers/go:1.25-trixie
+FROM mcr.microsoft.com/devcontainers/go:1.26-trixie
 
 COPY --from=git-builder /opt/git/usr/local/ /usr/local/
 
