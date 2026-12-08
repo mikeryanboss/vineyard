@@ -190,8 +190,10 @@ func (m Model) rebuild() Model {
 	if m.placeholder != "" {
 		// Wrapped to fit: a longer line would wrap in the terminal and push
 		// the rest of the screen down.
-		m.rendered = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
-			m.theme.StyleSubtitle.Render(ansi.Wordwrap(m.placeholder, m.width, "")))
+		wrapped := ansi.Hardwrap(ansi.Wordwrap(m.placeholder, m.width, ""), m.width, false)
+		m.rendered = lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(
+			lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
+				m.theme.StyleSubtitle.Render(wrapped)))
 		return m
 	}
 	if m.scrolling {

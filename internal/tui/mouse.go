@@ -34,7 +34,7 @@ func (m *Model) dragSession(mouseY int) tea.Cmd {
 	for {
 		beforeIdx := m.find(m.moving)
 		beforeOff := m.list.Offset()
-		delta := m.list.DragDelta(mouseY - headerHeight)
+		delta := m.list.DragDelta(mouseY - m.headerLines())
 		if delta == 0 {
 			break
 		}
@@ -48,7 +48,7 @@ func (m *Model) dragSession(mouseY int) tea.Cmd {
 
 // dragResize updates the session column width to follow pointer column mouseX.
 func (m *Model) dragResize(mouseX int) {
-	if m.width < minWidth || m.zoomed {
+	if m.narrow() || m.zoomed {
 		return
 	}
 	want := max(config.MinListWidth, min(mouseX, m.width-minPaneWidth))
@@ -142,12 +142,13 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		first, double = m.doubleClick(mouse.X, mouse.Y)
 	}
 	listWidth, _, bodyHeight := m.layout()
+	hdrH := m.headerLines()
 	var cmd tea.Cmd
 	switch {
-	case m.width < minWidth || m.height < minHeight:
+	case m.width <= 0 || m.height <= 0:
 		return m, cleanup
 	case m.dialog != nil:
-		area := headerHeight + bodyHeight
+		area := hdrH + bodyHeight
 		if m.issuesOpen {
 			area = m.height
 		}
@@ -157,39 +158,51 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case m.issuesOpen:
 		cmd = m.setGrapes(m.grapes.Update(msg))
 		return m, tea.Batch(cleanup, cmd)
-	case mouse.Y < headerHeight || mouse.Y >= headerHeight+bodyHeight:
-		return m, cleanup // the header or the status bar
+	case mouse.Y < hdrH:
+		if click && leftPress && m.narrow() && !m.configOpen && (m.focus == focusPane || m.zoomed) && mouse.Y == 0 {
+			m.setFocus(focusList)
+			m.setZoom(false)
+		}
+		return m, cleanup // the header
+	case mouse.Y >= hdrH+bodyHeight:
+		return m, cleanup // the status bar
 	case m.configOpen && m.settings.PickerActive():
-		left, top := centerOffset(m.settings.PickerView(), m.width, headerHeight+bodyHeight)
+		left, top := centerOffset(m.settings.PickerView(), m.width, hdrH+bodyHeight)
 		m.settings, cmd = m.settings.Update(moved(msg, -left, -top))
 		return m, tea.Batch(cleanup, cmd)
 	case m.configOpen:
-		m.settings, cmd = m.settings.Update(moved(msg, 0, -headerHeight))
+		m.settings, cmd = m.settings.Update(moved(msg, 0, -hdrH))
 		return m, tea.Batch(cleanup, cmd)
-	case !m.zoomed && mouse.X == listWidth:
+	case !m.narrow() && !m.zoomed && mouse.X == listWidth:
 		m.lastClick = clickAt{}
 		if click && leftPress {
 			m.resizing = true
 			m.resizeCfgStart = m.opts.Config.ListWidth
 		}
 		return m, cleanup
-	case mouse.X < listWidth && double:
+	case !m.fullPane() && mouse.X < listWidth && double:
 		// The first click selected the row.
-		switch m.list.LineAt(mouse.Y - headerHeight) {
+		switch m.list.LineAt(mouse.Y - hdrH) {
 		case list.LineSession:
+			if m.narrow() {
+				return m, tea.Batch(cleanup, m.enterPane())
+			}
 			next, openCmd := m.open()
 			return next, tea.Batch(cleanup, openCmd)
 		case list.LineSubagent:
+			if m.narrow() {
+				return m, tea.Batch(cleanup, m.enterPane())
+			}
 			next, attachCmd := m.attach() // open it on any tab
 			return next, tea.Batch(cleanup, attachCmd)
 		}
 		return m, cleanup // the first click expanded or collapsed the subagents
-	case mouse.X < listWidth:
+	case !m.fullPane() && mouse.X < listWidth:
 		if click {
 			m.setFocus(focusList)
 		}
-		m.list, _ = m.list.Update(moved(msg, 0, -headerHeight))
-		if click && leftPress && m.list.LineAt(mouse.Y-headerHeight) == list.LineSession {
+		m.list, _ = m.list.Update(moved(msg, 0, -hdrH))
+		if click && leftPress && m.list.LineAt(mouse.Y-hdrH) == list.LineSession {
 			if s, ok := m.selected(); ok && !m.busy[s.ID] && s.Status != session.StatusLoading {
 				m.dragCandidate, m.dragStartY = s.ID, mouse.Y
 			}
@@ -198,7 +211,11 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	// The pane: its border, then the tab bar, then the content.
-	x, y := mouse.X-listWidth-1, mouse.Y-headerHeight-1
+	paneX := listWidth
+	if m.fullPane() {
+		paneX = 0
+	}
+	x, y := mouse.X-paneX-1, mouse.Y-hdrH-1
 	if t, ok := m.tabAt(x); click && ok && y == 0 {
 		if double {
 			next, enterCmd := m.enter() // the first click showed the tab
@@ -207,7 +224,7 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.setZoom(false)
 		return m, tea.Batch(cleanup, m.showTab(t))
 	}
-	content := moved(msg, -listWidth-1, -headerHeight-2)
+	content := moved(msg, -paneX-1, -hdrH-2)
 	switch {
 	case double && first.acted:
 		return m, cleanup // the first click folded a file or jumped to one
@@ -262,7 +279,9 @@ func (m *Model) doubleClick(x, y int) (first clickAt, double bool) {
 
 // enter does what the open key does in the list, for a double click.
 func (m Model) enter() (tea.Model, tea.Cmd) {
-	m.setFocus(focusList)
+	if !m.narrow() {
+		m.setFocus(focusList)
+	}
 	return m.open()
 }
 

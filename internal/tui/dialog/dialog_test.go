@@ -390,3 +390,17 @@ func TestPick_ScrollsChoicesThatDoNotFit(t *testing.T) {
 		t.Errorf("a click on c18 chose %#v", msg)
 	}
 }
+
+func TestConfirm_SetWidthFitsNarrow(t *testing.T) {
+	d := dialog.NewConfirm(common.NewTheme(true),
+		"Kill \"Fix login redirect\"? Its worktree is deleted, uncommitted changes included.",
+		common.ActionKill, "s1",
+		"abc1234 a very long commit subject that exceeds the mobile terminal width",
+	).SetWidth(36)
+	view := testutil.StripANSI(d.View())
+	for i, line := range strings.Split(view, "\n") {
+		if w := len([]rune(line)); w > 36 {
+			t.Errorf("line %d width = %d, want <= 36: %q", i+1, w, line)
+		}
+	}
+}

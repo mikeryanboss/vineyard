@@ -1,0 +1,7 @@
+### 2026-12-08T15:03
+[STARTED] Audited `internal/tui` layout, rendering, mouse, keys, dialogs, settings, and subviews. Implementing responsive single-pane mode below 70 columns (`splitWidth`) driven by `focus`, removing the 60×12 minimum size gate, and adapting chrome, dialogs, settings, and subviews to work at any size.
+
+### 2026-12-08T15:41
+[VERIFY] `gofmt -l .` (clean), `go vet ./...` (PASS), `go test -count=1 ./...` (PASS across all packages, including new responsive/small-size tests in `internal/tui/responsive_test.go`, `internal/tui/settings/settings_test.go`, and `internal/tui/dialog/dialog_test.go`). Verified live in tmux at `42×30` (list, preview, diff, settings), `32×9`, and `110×28` responsive resize, and captured SVG screenshots via `scripts/shot` (`freeze` PNG export crashes under Go 1.26's wazero/resvg JIT; SVG with embedded DejaVu Sans Mono succeeded cleanly).
+
+[DONE] Removed the 60×12 minimum-size gate, added responsive full-screen single-pane mode below 70 columns (`splitWidth`) driven by `focus`, skipped hidden-pane preview captures/resizes while browsing the narrow list, and adapted the header, tab bar, status bar hints, dialogs, settings, and subviews for any terminal size. Files changed: `internal/tui/{app,keys,mouse,screens,view,issues}.go`, `internal/tui/responsive_test.go`, `internal/tui/dialog/{dialog,dialog_test}.go`, `internal/tui/settings/{settings,settings_test}.go`, `internal/tui/{preview/preview,textview/textview,diffview/diffview,recapview/recapview}.go`, `README.md`.
