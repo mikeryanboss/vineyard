@@ -76,7 +76,7 @@ type NewSession struct {
 // NewSessionDialog returns the dialog, which runs the first of profiles.
 // choose offers a picker for the others, first and focused.
 func NewSessionDialog(theme *common.Theme, profiles []config.Profile, choose bool, width int) (*NewSession, tea.Cmd) {
-	inner := max(20, width-6) // border and padding
+	inner := max(1, width-6) // border and padding
 	title := textinput.New()
 	title.Placeholder = "What should the agent work on?"
 	if choose {
@@ -477,7 +477,7 @@ func NewRename(theme *common.Theme, sessionID, title string, width int) (*Rename
 	input := textinput.New()
 	input.Prompt = ""
 	input.CharLimit = 100
-	input.SetWidth(max(20, width-6)) // border and padding
+	input.SetWidth(max(1, width-6)) // border and padding
 	input.SetStyles(textinput.DefaultStyles(theme.IsDark))
 	input.SetValue(title)
 	d := &Rename{theme: theme, width: width, heading: fmt.Sprintf("Rename %q", title), title: input, sessionID: sessionID}
@@ -508,7 +508,7 @@ func (d *Rename) Update(msg tea.Msg) (Dialog, tea.Cmd) {
 // View renders the dialog box.
 func (d *Rename) View() string {
 	t := d.theme
-	heading := ansi.Truncate(d.heading, d.width-6, "…")
+	heading := ansi.Truncate(d.heading, max(1, d.width-6), "…")
 	return t.StyleDialog.Width(d.width).Render(lipgloss.JoinVertical(lipgloss.Left, t.StyleTitle.Render(heading), "", d.title.View()))
 }
 
@@ -525,6 +525,7 @@ type Confirm struct {
 	lines     []string
 	action    common.Action
 	sessionID string
+	maxWidth  int
 }
 
 // confirmWidth is the widest a Confirm gets, border included.
@@ -533,7 +534,15 @@ const confirmWidth = 64
 // NewConfirm returns a confirmation for action on a session. Lines, if any,
 // are listed under the message, each cut to the dialog's width.
 func NewConfirm(theme *common.Theme, message string, action common.Action, sessionID string, lines ...string) *Confirm {
-	return &Confirm{theme: theme, message: message, lines: lines, action: action, sessionID: sessionID}
+	return &Confirm{theme: theme, message: message, lines: lines, action: action, sessionID: sessionID, maxWidth: confirmWidth}
+}
+
+// SetWidth caps the dialog box's outer width, for narrow terminals.
+func (d *Confirm) SetWidth(width int) *Confirm {
+	if width > 0 {
+		d.maxWidth = min(confirmWidth, width)
+	}
+	return d
 }
 
 // Update handles input. Clicks are relative to the dialog box: on the
@@ -573,16 +582,21 @@ func (d *Confirm) answers() (yes, no string) {
 // View renders the dialog box.
 func (d *Confirm) View() string {
 	t := d.theme
+	maxW := d.maxWidth
+	if maxW <= 0 {
+		maxW = confirmWidth
+	}
+	inner := max(1, maxW-6)
 	yes, no := d.answers()
-	parts := []string{t.StyleTitle.Render(d.message), ""}
+	parts := []string{t.StyleTitle.Render(ansi.Wordwrap(d.message, inner, "")), ""}
 	for _, line := range d.lines {
-		parts = append(parts, ansi.Truncate(line, confirmWidth-6, "…"))
+		parts = append(parts, ansi.Truncate(line, inner, "…"))
 	}
 	if len(d.lines) > 0 {
 		parts = append(parts, "")
 	}
 	body := lipgloss.JoinVertical(lipgloss.Left, append(parts, yes+t.StyleFaint.Render(confirmSeparator)+no)...)
-	return t.StyleDialog.Width(min(confirmWidth, lipgloss.Width(body)+6)).Render(body)
+	return t.StyleDialog.Width(min(maxW, lipgloss.Width(body)+6)).Render(body)
 }
 
 // Hints returns the status bar key hints.
@@ -671,14 +685,14 @@ func (d *Pick) choose() tea.Cmd {
 // View renders the dialog box.
 func (d *Pick) View() string {
 	t := d.theme
-	inner := max(10, d.width-6) // border and padding
-	title := t.StyleTitle.Render(d.title)
+	inner := max(1, d.width-6) // border and padding
+	title := t.StyleTitle.Render(ansi.Truncate(d.title, inner, "…"))
 	if d.rows() < len(d.choices) {
 		title += t.StyleFaint.Render(fmt.Sprintf("  %d/%d", d.cursor+1, len(d.choices)))
 	}
 	parts := []string{title, ""}
 	for i := d.top; i < d.top+d.rows(); i++ {
-		label := ansi.Truncate(d.choices[i].Label, inner-2, "…")
+		label := ansi.Truncate(d.choices[i].Label, max(1, inner-2), "…")
 		if i == d.cursor {
 			parts = append(parts, t.StyleTitle.Foreground(t.ColorAccent).Render("› "+label))
 		} else {

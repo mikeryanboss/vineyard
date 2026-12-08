@@ -128,10 +128,18 @@ func New(cfg config.Config, path string, loadErr error, theme *common.Theme) Mod
 	return Model{cfg: cfg, path: path, loadErr: loadErr, theme: theme, input: input}
 }
 
+// narrow reports whether the settings screen shows one pane (categories or
+// fields) at a time instead of both side by side.
+func (m Model) narrow() bool { return m.width > 0 && m.width < settingsSplitWidth }
+
 // SetSize sets the size of the screen's area.
 func (m Model) SetSize(width, height int) Model {
 	m.width, m.height = width, height
-	m.input.SetWidth(max(10, width-40))
+	if m.narrow() {
+		m.input.SetWidth(max(1, width-18))
+	} else {
+		m.input.SetWidth(max(10, width-40))
+	}
 	return m
 }
 
@@ -473,6 +481,24 @@ func (m Model) click(x, y int) (Model, tea.Cmd) {
 	row := y - headerLines
 	offset, visible := m.fieldWindow()
 	fields := m.fields()
+	if m.narrow() {
+		switch {
+		case y == 0 && m.focus == paneFields:
+			m.focus = paneCategories
+		case row < 0:
+		case m.focus == paneCategories && row < len(categories):
+			if row != m.catIdx {
+				m.catIdx, m.fieldIdx = row, 0
+			}
+			m.focus = paneFields
+		case m.focus == paneFields && row < visible && offset+row < len(fields):
+			if offset+row == m.fieldIdx {
+				return m.activate(fields[m.fieldIdx])
+			}
+			m.fieldIdx = offset + row
+		}
+		return m, nil
+	}
 	switch {
 	case row < 0:
 	case x < catWidth && row < len(categories):
@@ -666,14 +692,17 @@ func (m Model) PickerView() string {
 	for _, opt := range m.pickOptions {
 		width = max(width, ansi.StringWidth(opt)+4)
 	}
-	rows := []string{t.StyleTitle.Render(f.label), ""}
+	if m.width > 0 {
+		width = min(width, max(1, m.width-6))
+	}
+	rows := []string{t.StyleTitle.Render(ansi.Truncate(f.label, width, "…")), ""}
 	for i := offset; i < offset+visible && i < len(m.pickOptions); i++ {
-		opt := m.pickOptions[i]
+		opt := ansi.Truncate(m.pickOptions[i], max(1, width-2), "…")
 		prefix := "  "
 		switch {
 		case i == m.pickCursor:
 			prefix = t.StyleTitle.Foreground(t.ColorAccent).Render("›") + " "
-		case opt == current:
+		case m.pickOptions[i] == current:
 			prefix = t.StyleSubtitle.Render("✓") + " "
 		}
 		row := prefix + opt
@@ -714,10 +743,12 @@ func (m Model) Hints() [][2]string {
 }
 
 // The screen's title and a blank line come before the categories and fields,
-// and the categories take catWidth columns before the separator.
+// and the categories take catWidth columns before the separator on wide
+// screens. Narrower screens show one pane at a time.
 const (
-	headerLines = 2
-	catWidth    = 16
+	headerLines        = 2
+	catWidth           = 16
+	settingsSplitWidth = 60
 )
 
 // fieldWindow returns the first field the screen shows and how many it shows
@@ -736,66 +767,119 @@ func (m Model) View() string {
 	accent := t.StyleTitle.Foreground(t.ColorAccent)
 	sep := t.StyleSeparator.Render("│")
 
-	lines := []string{
-		"  " + t.StyleTitle.Render("Config") + "  " + t.StyleFaint.Render(m.path),
-		"",
-	}
+	var lines []string
+	if m.narrow() {
+		if m.focus == paneCategories {
+			lines = []string{
+				"  " + t.StyleTitle.Render("Config") + "  " + t.StyleFaint.Render(m.path),
+				"",
+			}
+			for i, name := range categories {
+				if i == m.catIdx {
+					lines = append(lines, "  "+accent.Render("› "+name))
+				} else {
+					lines = append(lines, "  "+t.StyleSubtitle.Render("  "+name))
+				}
+			}
+		} else {
+			lines = []string{
+				"  " + accent.Render("← ") + t.StyleTitle.Render(categories[m.catIdx]),
+				"",
+			}
+			fields := m.fields()
+			labelWidth := 0
+			for _, f := range fields {
+				labelWidth = max(labelWidth, ansi.StringWidth(f.label))
+			}
+			colWidth := min(labelWidth+2, max(10, m.width*55/100))
+			offset, visible := m.fieldWindow()
+			for i := offset; i < len(fields) && i < offset+visible; i++ {
+				f := fields[i]
+				selected := i == m.fieldIdx
+				text := ansi.Truncate(f.label, max(1, colWidth-2), "…")
+				label := text + strings.Repeat(" ", max(1, colWidth-ansi.StringWidth(text)))
+				value := m.value(f)
+				switch {
+				case selected && m.edit != editNone:
+					label, value = t.StyleTitle.Render(label), m.input.View()
+				case selected:
+					label, value = accent.Render(label), accent.Render(value)
+				case f.kind == fieldAdd:
+					label = t.StyleFaint.Render(label)
+				default:
+					label, value = t.StyleSubtitle.Render(label), t.StyleTitle.UnsetBold().Render(value)
+				}
+				if f.kind == fieldProfile && m.cfg.Profiles[f.profile].MainCheckout {
+					value += t.StyleFaint.Render("  main")
+				}
+				if f.kind == fieldProfile && m.cfg.Disabled(m.cfg.Profiles[f.profile].Name) {
+					value += t.StyleFaint.Render("  disabled")
+				}
+				lines = append(lines, "  "+label+value)
+			}
+		}
+	} else {
+		lines = []string{
+			"  " + t.StyleTitle.Render("Config") + "  " + t.StyleFaint.Render(m.path),
+			"",
+		}
 
-	var left []string
-	for i, name := range categories {
-		cell := fmt.Sprintf("  %-*s", catWidth-2, name)
-		switch {
-		case i == m.catIdx && m.focus == paneCategories:
-			cell = accent.Render(cell)
-		case i == m.catIdx:
-			cell = t.StyleTitle.Render(cell)
-		default:
-			cell = t.StyleSubtitle.Render(cell)
+		var left []string
+		for i, name := range categories {
+			cell := fmt.Sprintf("  %-*s", catWidth-2, name)
+			switch {
+			case i == m.catIdx && m.focus == paneCategories:
+				cell = accent.Render(cell)
+			case i == m.catIdx:
+				cell = t.StyleTitle.Render(cell)
+			default:
+				cell = t.StyleSubtitle.Render(cell)
+			}
+			left = append(left, cell)
 		}
-		left = append(left, cell)
-	}
 
-	fields := m.fields()
-	labelWidth := 0
-	for _, f := range fields {
-		labelWidth = max(labelWidth, ansi.StringWidth(f.label))
-	}
-	offset, visible := m.fieldWindow()
-	var right []string
-	for i := offset; i < len(fields) && i < offset+visible; i++ {
-		f := fields[i]
-		selected := m.focus == paneFields && i == m.fieldIdx
-		label := fmt.Sprintf("%-*s", labelWidth+2, f.label)
-		value := m.value(f)
-		switch {
-		case selected && m.edit != editNone:
-			label, value = t.StyleTitle.Render(label), m.input.View()
-		case selected:
-			label, value = accent.Render(label), accent.Render(value)
-		case f.kind == fieldAdd:
-			label = t.StyleFaint.Render(label)
-		default:
-			label, value = t.StyleSubtitle.Render(label), t.StyleTitle.UnsetBold().Render(value)
+		fields := m.fields()
+		labelWidth := 0
+		for _, f := range fields {
+			labelWidth = max(labelWidth, ansi.StringWidth(f.label))
 		}
-		if f.kind == fieldProfile && m.cfg.Profiles[f.profile].MainCheckout {
-			value += t.StyleFaint.Render("  in the main checkout")
+		offset, visible := m.fieldWindow()
+		var right []string
+		for i := offset; i < len(fields) && i < offset+visible; i++ {
+			f := fields[i]
+			selected := m.focus == paneFields && i == m.fieldIdx
+			label := fmt.Sprintf("%-*s", labelWidth+2, f.label)
+			value := m.value(f)
+			switch {
+			case selected && m.edit != editNone:
+				label, value = t.StyleTitle.Render(label), m.input.View()
+			case selected:
+				label, value = accent.Render(label), accent.Render(value)
+			case f.kind == fieldAdd:
+				label = t.StyleFaint.Render(label)
+			default:
+				label, value = t.StyleSubtitle.Render(label), t.StyleTitle.UnsetBold().Render(value)
+			}
+			if f.kind == fieldProfile && m.cfg.Profiles[f.profile].MainCheckout {
+				value += t.StyleFaint.Render("  in the main checkout")
+			}
+			if f.kind == fieldProfile && m.cfg.Disabled(m.cfg.Profiles[f.profile].Name) {
+				value += t.StyleFaint.Render("  disabled")
+			}
+			right = append(right, label+value)
 		}
-		if f.kind == fieldProfile && m.cfg.Disabled(m.cfg.Profiles[f.profile].Name) {
-			value += t.StyleFaint.Render("  disabled")
-		}
-		right = append(right, label+value)
-	}
 
-	for i := range max(len(left), len(right)) {
-		l := strings.Repeat(" ", catWidth)
-		if i < len(left) {
-			l = left[i]
+		for i := range max(len(left), len(right)) {
+			l := strings.Repeat(" ", catWidth)
+			if i < len(left) {
+				l = left[i]
+			}
+			r := ""
+			if i < len(right) {
+				r = right[i]
+			}
+			lines = append(lines, l+sep+"  "+r)
 		}
-		r := ""
-		if i < len(right) {
-			r = right[i]
-		}
-		lines = append(lines, l+sep+"  "+r)
 	}
 
 	if m.message != "" {
@@ -803,7 +887,7 @@ func (m Model) View() string {
 		if m.messageIsErr {
 			style = t.StyleError
 		}
-		wrapped := style.Width(max(10, m.width-4)).Render(m.message)
+		wrapped := style.Width(max(1, m.width-4)).Render(m.message)
 		lines = append(lines, "")
 		for _, line := range strings.Split(wrapped, "\n") {
 			lines = append(lines, "  "+line)
@@ -811,7 +895,7 @@ func (m Model) View() string {
 	}
 
 	for i, line := range lines {
-		line = ansi.Truncate(line, m.width, "")
+		line = ansi.Truncate(line, m.width, "…")
 		lines[i] = line + strings.Repeat(" ", max(0, m.width-ansi.StringWidth(line)))
 	}
 	for len(lines) < m.height {

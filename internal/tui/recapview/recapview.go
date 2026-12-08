@@ -723,16 +723,20 @@ func (m Model) View() string {
 		return ""
 	}
 	if m.mode == modePlaceholder {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
-			m.theme.StyleSubtitle.Render(m.placeholder))
+		wrapped := ansi.Hardwrap(ansi.Wordwrap(m.placeholder, m.width, ""), m.width, false)
+		return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(
+			lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
+				m.theme.StyleSubtitle.Render(wrapped)))
 	}
 	if m.mode == modeRecap && len(m.entries) == 0 {
 		msg := "Nothing said in this session yet."
 		if len(m.recap.Entries) > 0 {
 			msg = "All entries in this session are hidden by recap settings."
 		}
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
-			m.theme.StyleSubtitle.Render(msg))
+		wrapped := ansi.Hardwrap(ansi.Wordwrap(msg, m.width, ""), m.width, false)
+		return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(
+			lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
+				m.theme.StyleSubtitle.Render(wrapped)))
 	}
 	if len(m.headerLines) > 0 {
 		return strings.Join(m.headerLines, "\n") + "\n" + m.viewport.View()
@@ -942,6 +946,9 @@ func renderHeaderBar(title string, entries []recap.Entry, stateOf func(recap.Ent
 	}
 
 	lines = append(lines, " "+t.StyleSeparator.Render(strings.Repeat("─", inner)))
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, width, "")
+	}
 	return lines, spans
 }
 

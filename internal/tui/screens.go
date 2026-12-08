@@ -40,11 +40,13 @@ func (m *Model) refreshShown() tea.Cmd {
 		return shellCmd
 	}
 	cmds := []tea.Cmd{m.selectedDiffCmd(), m.recapCmd(), shellCmd}
-	switch {
-	case a.ID != "":
-		cmds = append(cmds, m.transcriptCmd())
-	case s.Status.Active() && !m.busy[s.ID]: // otherwise there is no live screen to capture
-		cmds = append(cmds, m.captureCmd(s))
+	if m.showingPane() {
+		switch {
+		case a.ID != "":
+			cmds = append(cmds, m.transcriptCmd())
+		case s.Status.Active() && !m.busy[s.ID]: // otherwise there is no live screen to capture
+			cmds = append(cmds, m.captureCmd(s))
+		}
 	}
 	return tea.Batch(cmds...)
 }
@@ -70,7 +72,7 @@ func (m *Model) captureCmd(s session.Session) tea.Cmd {
 // shown, starting the shell if it is not running. Without a worktree to run
 // it in, the tab shows why instead.
 func (m *Model) shellCmd() tea.Cmd {
-	if m.tab != tabTerminal {
+	if m.tab != tabTerminal || !m.showingPane() {
 		return nil
 	}
 	s, ok := m.selected()

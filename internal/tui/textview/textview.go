@@ -7,6 +7,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mikeryanboss/vineyard/internal/tui/common"
 )
 
@@ -109,8 +110,10 @@ func (m Model) View() string {
 		return ""
 	}
 	if m.placeholder != "" {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
-			m.theme.StyleSubtitle.Render(m.placeholder))
+		wrapped := ansi.Hardwrap(ansi.Wordwrap(m.placeholder, m.width, ""), m.width, false)
+		return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(
+			lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
+				m.theme.StyleSubtitle.Render(wrapped)))
 	}
 	return m.viewport.View()
 }

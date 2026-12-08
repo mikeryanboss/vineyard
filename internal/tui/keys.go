@@ -60,6 +60,22 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	if m.focus == focusPane {
+		pane := common.Keys.Pane
+		if key.Matches(msg, common.Keys.List.Open) &&
+			!key.Matches(msg, pane.Up, pane.Down, pane.HalfUp, pane.HalfDown, pane.Top, pane.Bottom, pane.NextTab, pane.PrevTab, pane.Back) {
+			switch m.tab {
+			case tabPreview:
+				return m.attach()
+			case tabTerminal:
+				return m.shell()
+			case tabIssue:
+				s, ok := m.selected()
+				if !ok || len(m.shownIssues(s)) == 0 {
+					return m, nil
+				}
+				return m.showIssues(s, ok)
+			}
+		}
 		var cmd tea.Cmd
 		switch m.tab {
 		case tabDiff:
@@ -89,8 +105,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.list, _ = m.list.Update(msg)
 		return m, m.refreshShown()
 	case key.Matches(msg, keys.New, keys.NewFromProfile):
-		width := min(70, m.width-4)
-		d, cmd := dialog.NewSessionDialog(m.theme, m.profiles(), key.Matches(msg, keys.NewFromProfile), width)
+		d, cmd := dialog.NewSessionDialog(m.theme, m.profiles(), key.Matches(msg, keys.NewFromProfile), m.dialogWidth())
 		m.dialog = d
 		return m, cmd
 	case key.Matches(msg, keys.Terminal):
@@ -101,6 +116,14 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.createSession(common.NewSessionMsg{Title: "terminal", Profile: profiles[i]}, true)
 	case key.Matches(msg, keys.NextTab, keys.PrevTab):
+		if m.narrow() && ok {
+			m.setFocus(focusPane)
+			tabCmd := m.switchTab(key.Matches(msg, keys.PrevTab))
+			if m.tab == tabTerminal {
+				return m, tabCmd // showTab already calls shellCmd
+			}
+			return m, tea.Batch(tabCmd, m.paneShownCmd())
+		}
 		return m, m.switchTab(key.Matches(msg, keys.PrevTab))
 	case key.Matches(msg, keys.Config):
 		_, _, bodyHeight := m.layout()
@@ -111,7 +134,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// The selected session's subagent rows come first, then the pane.
 		var expanded bool
 		if m.list, expanded = m.list.Expand(); !expanded && ok {
-			m.setFocus(focusPane)
+			return m, m.enterPane()
 		}
 		return m, nil
 	case key.Matches(msg, keys.Collapse):
@@ -120,6 +143,12 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case key.Matches(msg, keys.Issues):
 		return m.showIssues(s, ok)
 	case key.Matches(msg, keys.Open):
+		if m.narrow() {
+			if ok {
+				return m, m.enterPane()
+			}
+			return m, nil
+		}
 		return m.open()
 	case key.Matches(msg, keys.Attach):
 		return m.attach()
@@ -137,7 +166,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if s.MainCheckout {
 			text = fmt.Sprintf("Kill %q? Its program stops; the main checkout is left as it is.", s.Title)
 		}
-		m.dialog = dialog.NewConfirm(m.theme, text, common.ActionKill, s.ID)
+		m.dialog = dialog.NewConfirm(m.theme, text, common.ActionKill, s.ID).SetWidth(m.dialogWidth())
 	case key.Matches(msg, keys.Checkout, keys.Push) && s.MainCheckout:
 		return m, m.setStatus(s.Title+" runs in the main checkout, which Vineyard does not commit, check out, or push.", false)
 	case key.Matches(msg, keys.Checkout):
@@ -146,7 +175,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.dialog = dialog.NewConfirm(m.theme,
 			fmt.Sprintf("Check out %q? Its work is committed to %s and the worktree removed, so you can check out the branch elsewhere.", s.Title, s.Branch),
-			common.ActionPause, s.ID)
+			common.ActionPause, s.ID).SetWidth(m.dialogWidth())
 	case key.Matches(msg, keys.Resume):
 		if s.Status.Active() {
 			return m, nil
@@ -165,7 +194,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.dialog = dialog.NewConfirm(m.theme,
 			fmt.Sprintf("Commit all changes in %q and push %s to origin?", s.Title, s.Branch),
-			common.ActionPush, s.ID)
+			common.ActionPush, s.ID).SetWidth(m.dialogWidth())
 	case key.Matches(msg, keys.AutoYes):
 		s.AutoYes = !s.AutoYes
 		m.replace(s)
@@ -183,7 +212,7 @@ func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	case key.Matches(msg, keys.Rename):
-		d, cmd := dialog.NewRename(m.theme, s.ID, s.Title, min(70, m.width-4))
+		d, cmd := dialog.NewRename(m.theme, s.ID, s.Title, m.dialogWidth())
 		m.dialog = d
 		return m, cmd
 	case key.Matches(msg, keys.Move):

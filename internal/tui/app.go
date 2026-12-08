@@ -59,9 +59,10 @@ const (
 
 	headerHeight    = 2
 	statusBarHeight = 1
-	minWidth        = 60
-	minHeight       = 12
-	minPaneWidth    = 24
+	// splitWidth is the narrowest terminal width that shows the session list
+	// beside the detail pane; narrower terminals show one full-screen view.
+	splitWidth   = 70
+	minPaneWidth = 24
 )
 
 // seenScreen is a session's screen fingerprint and when a status check first
@@ -558,18 +559,61 @@ func (m *Model) syncList() {
 	}).SetItems(items)
 }
 
+// narrow reports whether the terminal shows one full-screen view (list or
+// pane) at a time instead of the side-by-side split layout.
+func (m Model) narrow() bool { return m.width > 0 && m.width < splitWidth }
+
+// showingPane reports whether the detail pane is currently shown.
+func (m Model) showingPane() bool { return !m.narrow() || m.focus == focusPane || m.zoomed }
+
+// fullPane reports whether the detail pane spans the full terminal width.
+func (m Model) fullPane() bool { return m.zoomed || (m.narrow() && m.focus == focusPane) }
+
+// headerLines returns the height of the top header bar, shrinking on very
+// short screens so the body keeps room.
+func (m Model) headerLines() int {
+	switch {
+	case m.height >= 6:
+		return headerHeight
+	case m.height >= 3:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// statusBarLines returns the height of the bottom status bar.
+func (m Model) statusBarLines() int {
+	if m.height >= 4 {
+		return statusBarHeight
+	}
+	return 0
+}
+
+// dialogWidth returns the box width for a dialog on the current screen.
+func (m Model) dialogWidth() int {
+	if m.width <= 4 {
+		return max(1, m.width)
+	}
+	return min(70, m.width-4)
+}
+
 // layout returns the list width, pane width, and body height. A zoomed pane
-// has the whole width.
+// has the whole width; in narrow mode both the list and the pane size to the
+// whole width since only one is shown at a time.
 func (m Model) layout() (listWidth, paneWidth, bodyHeight int) {
-	bodyHeight = m.height - headerHeight - statusBarHeight
+	bodyHeight = max(0, m.height-m.headerLines()-m.statusBarLines())
 	if m.zoomed {
 		return 0, m.width, bodyHeight
+	}
+	if m.narrow() {
+		return m.width, m.width, bodyHeight
 	}
 	listWidth = max(26, min(44, m.width*3/10))
 	if m.opts.Config.ListWidth > 0 {
 		listWidth = m.opts.Config.ListWidth
 	}
-	if m.width >= minWidth {
+	if m.width >= splitWidth {
 		listWidth = max(config.MinListWidth, min(listWidth, m.width-minPaneWidth))
 	}
 	paneWidth = m.width - listWidth
@@ -622,6 +666,40 @@ func (m *Model) setFocus(f focus) {
 		m.preview = m.preview.ExitScroll()
 		m.terminal = m.terminal.ExitScroll()
 	}
+}
+
+// enterPane focuses the detail pane and loads its live screen if the pane was
+// hidden in narrow mode.
+func (m *Model) enterPane() tea.Cmd {
+	wasHidden := !m.showingPane()
+	m.setFocus(focusPane)
+	if wasHidden {
+		return m.paneShownCmd()
+	}
+	return nil
+}
+
+// paneShownCmd fetches the current tab's live terminal or transcript when the
+// pane becomes visible after being hidden on a narrow screen.
+func (m *Model) paneShownCmd() tea.Cmd {
+	if !m.showingPane() {
+		return nil
+	}
+	s, ok := m.selected()
+	if !ok {
+		return nil
+	}
+	switch {
+	case m.tab == tabTerminal:
+		return m.shellCmd()
+	case m.shownAgent != "":
+		if m.transcriptLoads == 0 {
+			return m.transcriptCmd()
+		}
+	case s.Status.Active() && !m.busy[s.ID] && m.previewLoads == 0 && !m.preview.Scrolling():
+		return m.captureCmd(s)
+	}
+	return nil
 }
 
 // resizeLayout applies changed pane and list dimensions and re-renders views
@@ -689,20 +767,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		wasHidden := !m.showingPane()
 		m.width, m.height = msg.Width, msg.Height
+		if m.narrow() {
+			m.resizing = false
+		}
 		m.resizeLayout()
 		if m.isAttached {
 			m.attached = m.attached.SetSize(m.width, m.height)
 			next, cmd := m.updateGrapes(msg)
 			return next, tea.Batch(cmd, next.resizeAttachedCmd())
 		}
+		var paneCmd tea.Cmd
+		if wasHidden && m.showingPane() {
+			paneCmd = m.paneShownCmd()
+		}
 		if id := m.startIssue; id != 0 {
 			m.startIssue = 0
 			next, cmd := m.updateGrapes(msg)
 			shown, sessionsCmd := next.showSessions(id)
-			return shown, tea.Batch(cmd, sessionsCmd)
+			return shown, tea.Batch(cmd, paneCmd, sessionsCmd)
 		}
-		return m.updateGrapes(msg)
+		next, cmd := m.updateGrapes(msg)
+		return next, tea.Batch(cmd, paneCmd)
 
 	case tea.BackgroundColorMsg:
 		m.theme = common.NewTheme(msg.IsDark())
@@ -734,6 +821,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		next := tick(previewInterval, func(time.Time) tea.Msg { return previewTickMsg{} })
+		if !m.showingPane() {
+			return m, next
+		}
 		if m.tab == tabTerminal {
 			if m.previewLoads > 0 || m.terminal.Scrolling() {
 				return m, next
@@ -997,7 +1087,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.dialog = dialog.NewConfirm(m.theme,
 					fmt.Sprintf("Kill %q anyway? The commits below exist only on its detached HEAD and are lost with its worktree. To keep them, cancel, and run git switch -c <branch> in its worktree.", msg.session.Title),
-					common.ActionKillDiscardingCommits, msg.session.ID, lines...)
+					common.ActionKillDiscardingCommits, msg.session.ID, lines...).SetWidth(m.dialogWidth())
 				return m, nil
 			}
 			return m, m.setError(msg.err)
@@ -1039,7 +1129,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			cmds = append(cmds, m.setError(fmt.Errorf("attach: %w", msg.err)))
 		}
-		if s, ok := m.selected(); ok && s.Status.Active() {
+		if s, ok := m.selected(); ok && s.Status.Active() && m.showingPane() {
 			cmds = append(cmds, m.captureCmd(s))
 		}
 		if m.quickChecks == 0 { // else the quick checks of a detach before still run
@@ -1205,9 +1295,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(profiles) == 0 {
 			return m, m.setError(errors.New("every profile runs in the main checkout; an issue's session needs one that makes a worktree"))
 		}
-		d, _ := dialog.NewSessionDialog(m.theme, profiles, true, min(70, m.width-4))
+		d, _ := dialog.NewSessionDialog(m.theme, profiles, true, m.dialogWidth())
 		var cmd tea.Cmd
-		m.dialog, cmd = d.ForIssue(issue.Title, msg.templates, m.promptData(issue), m.height-statusBarHeight)
+		m.dialog, cmd = d.ForIssue(issue.Title, msg.templates, m.promptData(issue), max(1, m.height-m.statusBarLines()))
 		return m, cmd
 
 	case jumpToSessionMsg:

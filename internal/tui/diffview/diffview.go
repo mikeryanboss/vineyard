@@ -353,11 +353,13 @@ func (m Model) View() string {
 		return ""
 	}
 	if len(m.diff.files) == 0 {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
-			m.theme.StyleSubtitle.Render("No changes yet"))
+		wrapped := ansi.Hardwrap(ansi.Wordwrap("No changes yet", m.width, ""), m.width, false)
+		return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render(
+			lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
+				m.theme.StyleSubtitle.Render(wrapped)))
 	}
 	shown := m.lines[min(m.offset, len(m.lines)):min(m.offset+m.height, len(m.lines))]
-	return lipgloss.NewStyle().Width(m.width).Height(m.height).Render(strings.Join(shown, "\n"))
+	return lipgloss.NewStyle().Width(m.width).Height(m.height).MaxHeight(m.height).Render(strings.Join(shown, "\n"))
 }
 
 // summaryFiles is the summary line of the first file: a total and a blank
@@ -375,7 +377,7 @@ func renderSummary(files []diff.File, width int, t *common.Theme) []string {
 		noun = "file"
 	}
 	lines := []string{
-		" " + t.StyleTitle.Render(fmt.Sprintf("%d %s changed", len(files), noun)) + "  " + renderStat(added, removed, t),
+		ansi.Truncate(" "+t.StyleTitle.Render(fmt.Sprintf("%d %s changed", len(files), noun))+"  "+renderStat(added, removed, t), width, "…"),
 		"",
 	}
 	for _, f := range files {
@@ -452,11 +454,11 @@ func prepareFile(f diff.File, t *common.Theme, highlight bool) preparedFile {
 func renderPreparedFileBody(f diff.File, pf preparedFile, width int, t *common.Theme) []string {
 	switch {
 	case f.Binary:
-		return []string{t.StyleFaint.Render("  Binary file changed")}
+		return []string{ansi.Truncate(t.StyleFaint.Render("  Binary file changed"), width, "…")}
 	case len(f.Hunks) == 0 && f.Status == diff.Renamed:
-		return []string{t.StyleFaint.Render("  Renamed without changes")}
+		return []string{ansi.Truncate(t.StyleFaint.Render("  Renamed without changes"), width, "…")}
 	case len(f.Hunks) == 0:
-		return []string{t.StyleFaint.Render("  Empty file")}
+		return []string{ansi.Truncate(t.StyleFaint.Render("  Empty file"), width, "…")}
 	}
 	var lines []string
 	for _, h := range pf.hunks {
@@ -519,7 +521,11 @@ func renderPreparedLine(l diff.Line, spans []span, digits, width int, t *common.
 		if gap := codeWidth - spansWidth(row); gap > 0 && bg != nil {
 			b.WriteString(style(nil, false).Render(strings.Repeat(" ", gap)))
 		}
-		out = append(out, b.String())
+		line := b.String()
+		if codeWidth <= 0 {
+			line = ansi.Truncate(line, width, "")
+		}
+		out = append(out, line)
 	}
 	return out
 }

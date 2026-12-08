@@ -77,7 +77,11 @@ ends, and scrolls the pane. Scrolling the preview forwards mouse wheel events to
 an agent that draws fullscreen with mouse tracking, such as Claude Code, and
 otherwise shows the terminal's scrollback. Drag a session up or down to
 reorder the list, and drag the pane's left border to resize the session column
-(saved as `list_width` in `.vineyard/config.toml`).
+(saved as `list_width` in `.vineyard/config.toml`). Below 70 columns (such as
+on a phone over SSH), Vineyard switches from side-by-side panes to a full-screen
+session list or detail pane: `enter` opens a session's pane, `o` attaches
+directly from the list, and `esc` or clicking `←` in the header returns to the
+list.
 
 Flags: `-p <command>` runs a different agent in new sessions, `-y` turns on
 auto-yes for them, and `-i <id>` opens on grapes issue `<id>` as if you pressed

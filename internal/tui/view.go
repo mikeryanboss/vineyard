@@ -72,6 +72,9 @@ func (m *Model) showTab(t tab) tea.Cmd {
 	m.terminal = m.terminal.ExitScroll()
 	m.refreshIssue()
 	m.refreshRecap()
+	if t == tabPreview && m.narrow() && m.showingPane() {
+		return tea.Batch(m.recapCmd(), m.shellCmd(), m.paneShownCmd())
+	}
 	return tea.Batch(m.recapCmd(), m.shellCmd())
 }
 
@@ -80,10 +83,7 @@ func (m Model) View() tea.View {
 	defer logPanic()
 	var content string
 	switch {
-	case m.width == 0:
-	case m.width < minWidth || m.height < minHeight:
-		content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center,
-			m.theme.StyleSubtitle.Render(fmt.Sprintf("Vineyard needs at least %d×%d cells.", minWidth, minHeight)))
+	case m.width <= 0 || m.height <= 0:
 	case m.isAttached:
 		v := tea.NewView(m.attached.View(m.attachedPeers(), common.Keys.Global.Detach.Keys(), common.Keys.Global.StatusBar.Keys()))
 		v.AltScreen = true
@@ -114,39 +114,105 @@ func (m Model) render() string {
 	switch {
 	case m.configOpen:
 		body = m.settings.View()
-	case m.zoomed:
+	case m.fullPane():
 		body = m.renderPane()
+	case m.narrow():
+		body = m.list.View()
 	default:
 		body = lipgloss.JoinHorizontal(lipgloss.Top, m.list.View(), m.renderPane())
 	}
-	screen := lipgloss.JoinVertical(lipgloss.Left, m.renderHeader(), body)
+	hdrH := m.headerLines()
+	var parts []string
+	if hdrH > 0 {
+		parts = append(parts, m.renderHeader(hdrH))
+	}
+	if bodyHeight > 0 {
+		parts = append(parts, body)
+	}
+	screen := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	overlayH := hdrH + bodyHeight
 	if m.configOpen && m.settings.PickerActive() {
-		screen = overlayCenter(screen, m.settings.PickerView(), m.width, headerHeight+bodyHeight)
+		screen = overlayCenter(screen, m.settings.PickerView(), m.width, overlayH)
 	}
 	if m.dialog != nil {
-		screen = overlayCenter(screen, m.dialog.View(), m.width, headerHeight+bodyHeight)
+		screen = overlayCenter(screen, m.dialog.View(), m.width, overlayH)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, screen, m.renderStatusBar())
+	if m.statusBarLines() > 0 {
+		if screen == "" {
+			return m.renderStatusBar()
+		}
+		return lipgloss.JoinVertical(lipgloss.Left, screen, m.renderStatusBar())
+	}
+	return screen
 }
 
-func (m Model) renderHeader() string {
+func (m Model) renderHeader(lines int) string {
 	t := m.theme
-	left := t.StyleAppTitle.Render("vineyard") + t.StyleFaint.Render(m.opts.Version+"  ") + t.StyleSubtitle.Render(m.opts.RepoName)
+	var row string
+	if m.narrow() && !m.configOpen && (m.focus == focusPane || m.zoomed) {
+		back := t.StyleTitle.Foreground(t.ColorAccent).Render(" ← ")
+		title := t.StyleSubtitle.Render("Sessions")
+		if s, ok := m.selected(); ok {
+			icon := lipgloss.NewStyle().Foreground(t.StatusColor(s.Status)).Render(common.StatusIcon(s.Status))
+			title = icon + " " + t.StyleTitle.Render(s.Title)
+			if a, ok := m.list.SelectedSubagent(); ok {
+				name := a.Description
+				if name == "" {
+					name = a.Type
+				}
+				title += t.StyleFaint.Render(" › ") + t.StyleSubtitle.Render(name)
+			}
+		}
+		row = ansi.Truncate(back+title, m.width, "…")
+	} else {
+		left := t.StyleAppTitle.Render("vineyard") + t.StyleFaint.Render(m.opts.Version+"  ") + t.StyleSubtitle.Render(m.opts.RepoName)
 
-	counts := map[session.Status]int{}
-	for _, s := range m.sessions {
-		counts[s.Status]++
-	}
-	var parts []string
-	for _, st := range []session.Status{session.StatusBlocked, session.StatusRunning, session.StatusReady, session.StatusPaused, session.StatusStopped} {
-		if n := counts[st]; n > 0 {
-			icon := lipgloss.NewStyle().Foreground(t.StatusColor(st)).Render(common.StatusIcon(st))
-			parts = append(parts, icon+t.StyleSubtitle.Render(fmt.Sprintf(" %d %s", n, st)))
+		counts := map[session.Status]int{}
+		for _, s := range m.sessions {
+			counts[s.Status]++
+		}
+		var fullParts, compactParts []string
+		for _, st := range []session.Status{session.StatusBlocked, session.StatusRunning, session.StatusReady, session.StatusPaused, session.StatusStopped} {
+			if n := counts[st]; n > 0 {
+				icon := lipgloss.NewStyle().Foreground(t.StatusColor(st)).Render(common.StatusIcon(st))
+				fullParts = append(fullParts, icon+t.StyleSubtitle.Render(fmt.Sprintf(" %d %s", n, st)))
+				compactParts = append(compactParts, icon+t.StyleSubtitle.Render(fmt.Sprintf(" %d", n)))
+			}
+		}
+		right := strings.Join(fullParts, "   ") + "  "
+		if len(fullParts) == 0 {
+			right = ""
+		}
+		switch {
+		case ansi.StringWidth(left)+1+ansi.StringWidth(right) <= m.width:
+			gap := max(1, m.width-ansi.StringWidth(left)-ansi.StringWidth(right))
+			row = ansi.Truncate(left+strings.Repeat(" ", gap)+right, m.width, "")
+		default:
+			compactRight := ""
+			if len(compactParts) > 0 {
+				compactRight = strings.Join(compactParts, "  ") + " "
+			}
+			compactLeft := lipgloss.NewStyle().Bold(true).Foreground(t.ColorAccent).Padding(0, 1).Render("vineyard") + t.StyleSubtitle.Render(m.opts.RepoName)
+			switch {
+			case ansi.StringWidth(left)+1+ansi.StringWidth(compactRight) <= m.width:
+				gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(compactRight)
+				row = left + strings.Repeat(" ", gap) + compactRight
+			case ansi.StringWidth(compactLeft)+1+ansi.StringWidth(compactRight) <= m.width:
+				gap := m.width - ansi.StringWidth(compactLeft) - ansi.StringWidth(compactRight)
+				row = compactLeft + strings.Repeat(" ", gap) + compactRight
+			case compactRight != "" && m.width-ansi.StringWidth(compactRight)-1 >= 10:
+				avail := m.width - ansi.StringWidth(compactRight) - 1
+				truncLeft := ansi.Truncate(compactLeft, avail, "…")
+				gap := max(1, m.width-ansi.StringWidth(truncLeft)-ansi.StringWidth(compactRight))
+				row = truncLeft + strings.Repeat(" ", gap) + compactRight
+			default:
+				row = ansi.Truncate(compactLeft, m.width, "…")
+			}
 		}
 	}
-	right := strings.Join(parts, "   ") + "  "
-	gap := max(1, m.width-ansi.StringWidth(left)-ansi.StringWidth(right))
-	row := ansi.Truncate(left+strings.Repeat(" ", gap)+right, m.width, "")
+	if lines < 2 {
+		return row
+	}
 	return row + "\n" + t.StyleSeparator.Render(strings.Repeat("━", m.width))
 }
 
@@ -156,10 +222,25 @@ type tabLabel struct {
 	text string
 }
 
+// tabLabelsWidth returns the total display width of labels separated by one space.
+func tabLabelsWidth(labels []tabLabel) int {
+	if len(labels) == 0 {
+		return 0
+	}
+	w := len(labels) - 1
+	for _, l := range labels {
+		w += ansi.StringWidth(l.text)
+	}
+	return w
+}
+
 // tabLabels returns the pane's tabs in order, each rendered for the tab bar,
-// where one space separates them.
+// where one space separates them. On narrow panes it compacts labels and
+// padding so every tab stays visible, falling back to a window around the
+// active tab on very small screens.
 func (m Model) tabLabels() []tabLabel {
 	t := m.theme
+	innerWidth, _ := m.paneContentSize()
 	diffLabel := "Diff"
 	issueLabel := "Issue"
 	if s, ok := m.selected(); ok {
@@ -186,16 +267,70 @@ func (m Model) tabLabels() []tabLabel {
 			issueLabel += fmt.Sprintf(" +%d", more)
 		}
 	}
-	texts := map[tab]string{tabPreview: "Preview", tabDiff: diffLabel, tabIssue: issueLabel, tabTerminal: "Terminal", tabRecap: "Recap"}
-	var labels []tabLabel
-	for which := range tab(len(texts)) {
-		style := t.StyleTabInactive
-		if which == m.tab {
-			style = t.StyleTabActive
+	build := func(texts map[tab]string, active, inactive lipgloss.Style) []tabLabel {
+		labels := make([]tabLabel, 0, len(texts))
+		for which := range tab(len(texts)) {
+			style := inactive
+			if which == m.tab {
+				style = active
+			}
+			labels = append(labels, tabLabel{which, style.Render(texts[which])})
 		}
-		labels = append(labels, tabLabel{which, style.Render(texts[which])})
+		return labels
 	}
-	return labels
+	full := build(
+		map[tab]string{tabPreview: "Preview", tabDiff: diffLabel, tabIssue: issueLabel, tabTerminal: "Terminal", tabRecap: "Recap"},
+		t.StyleTabActive, t.StyleTabInactive,
+	)
+	if !m.narrow() || tabLabelsWidth(full) <= innerWidth {
+		return full
+	}
+	plain := build(
+		map[tab]string{tabPreview: "Preview", tabDiff: "Diff", tabIssue: "Issue", tabTerminal: "Terminal", tabRecap: "Recap"},
+		t.StyleTabActive, t.StyleTabInactive,
+	)
+	if tabLabelsWidth(plain) <= innerWidth {
+		return plain
+	}
+	tightActive := t.StyleTabActive.Padding(0, 0)
+	tightInactive := t.StyleTabInactive.Padding(0, 0)
+	tight := build(
+		map[tab]string{tabPreview: "Preview", tabDiff: "Diff", tabIssue: "Issue", tabTerminal: "Terminal", tabRecap: "Recap"},
+		tightActive, tightInactive,
+	)
+	if tabLabelsWidth(tight) <= innerWidth {
+		return tight
+	}
+	short := build(
+		map[tab]string{tabPreview: "Prev", tabDiff: "Diff", tabIssue: "Iss", tabTerminal: "Term", tabRecap: "Rec"},
+		tightActive, tightInactive,
+	)
+	if tabLabelsWidth(short) <= innerWidth {
+		return short
+	}
+	// Very narrow pane: keep the active tab visible and include as many
+	// neighbouring tabs as fit.
+	activeIdx := int(m.tab)
+	start, end := activeIdx, activeIdx+1
+	for {
+		expanded := false
+		if end < len(short) && tabLabelsWidth(short[start:end+1]) <= innerWidth {
+			end++
+			expanded = true
+		}
+		if start > 0 && tabLabelsWidth(short[start-1:end]) <= innerWidth {
+			start--
+			expanded = true
+		}
+		if !expanded {
+			break
+		}
+	}
+	window := slices.Clone(short[start:end])
+	if len(window) == 1 && ansi.StringWidth(window[0].text) > innerWidth {
+		window[0].text = ansi.Truncate(window[0].text, innerWidth, "")
+	}
+	return window
 }
 
 // tabAt returns the tab drawn at column x of the tab bar.
@@ -213,6 +348,9 @@ func (m Model) tabAt(x int) (tab, bool) {
 func (m Model) renderPane() string {
 	t := m.theme
 	_, paneWidth, bodyHeight := m.layout()
+	if paneWidth <= 0 || bodyHeight <= 0 {
+		return ""
+	}
 	innerWidth, _ := m.paneContentSize()
 
 	var labels []string
@@ -237,8 +375,13 @@ func (m Model) renderPane() string {
 		}
 	}
 	info = t.StyleFaint.Render(info)
-	gap := max(1, innerWidth-ansi.StringWidth(tabs)-ansi.StringWidth(info)-1)
-	tabBar := ansi.Truncate(tabs+strings.Repeat(" ", gap)+info+" ", innerWidth, "")
+	var tabBar string
+	if info != "" && ansi.StringWidth(tabs)+1+ansi.StringWidth(info)+1 <= innerWidth {
+		gap := innerWidth - ansi.StringWidth(tabs) - ansi.StringWidth(info) - 1
+		tabBar = tabs + strings.Repeat(" ", gap) + info + " "
+	} else {
+		tabBar = ansi.Truncate(tabs, innerWidth, "")
+	}
 
 	var content string
 	switch m.tab {
@@ -260,6 +403,14 @@ func (m Model) renderPane() string {
 			content = m.transcript.View()
 		}
 	}
+	if paneWidth < 3 || bodyHeight < 3 {
+		// Too small for a border plus content: draw the tab bar (and content if room) borderless.
+		out := ansi.Truncate(tabBar, paneWidth, "")
+		if bodyHeight >= 2 {
+			out += "\n" + content
+		}
+		return lipgloss.NewStyle().Width(paneWidth).Height(bodyHeight).MaxHeight(bodyHeight).Render(out)
+	}
 	style := t.StylePane
 	if m.focus == focusPane {
 		style = t.StylePaneFocused
@@ -276,7 +427,7 @@ func (m Model) renderStatusBar() string {
 		if m.statusIsErr {
 			text = t.StyleError.Render(text)
 		}
-		return t.StyleStatusBar.Width(m.width).Render(ansi.Truncate(text, m.width-2, "…"))
+		return t.StyleStatusBar.Width(m.width).Render(ansi.Truncate(text, max(0, m.width-2), "…"))
 	}
 
 	var hints [][2]string
@@ -289,6 +440,30 @@ func (m Model) renderStatusBar() string {
 	case m.moving != "":
 		move := common.Keys.Move
 		hints = [][2]string{{hint(move.Down, move.Up), "move"}, {hint(move.Done), "done"}, {hint(move.Cancel), "cancel"}}
+	case m.focus == focusPane && m.narrow():
+		hints = [][2]string{{hint(pane.Back), "list"}, {hint(pane.NextTab), tabNames[m.nextTab()]}}
+		switch m.tab {
+		case tabPreview:
+			attach := "attach"
+			if _, ok := m.list.SelectedSubagent(); ok {
+				attach = "open subagent"
+			}
+			hints = append(hints, [2]string{hint(list.Open), attach}, [2]string{hint(pane.Down, pane.Up), "scroll"}, [2]string{hint(pane.Bottom), "live"})
+		case tabTerminal:
+			hints = append(hints, [2]string{hint(list.Open), "shell"}, [2]string{hint(pane.Down, pane.Up), "scroll"}, [2]string{hint(pane.Bottom), "live"})
+		case tabIssue:
+			hints = append(hints, [2]string{hint(list.Open), "issues"}, [2]string{hint(pane.Down, pane.Up), "scroll"})
+		case tabDiff:
+			hints = append(hints,
+				[2]string{hint(pane.Down, pane.Up), "scroll"}, [2]string{hint(pane.NextFile, pane.PrevFile), "file"},
+				[2]string{hint(pane.Fold), "fold"}, [2]string{hint(pane.FoldAll, pane.UnfoldAll), "fold all/none"},
+			)
+		case tabRecap:
+			hints = append(hints, [2]string{hint(pane.Down, pane.Up), "scroll"})
+			if m.recap.EntryCount() > 0 {
+				hints = append(hints, [2]string{hint(pane.Fold), "fold"}, [2]string{hint(pane.NextFile, pane.PrevFile), "next/prev"})
+			}
+		}
 	case m.focus == focusPane && m.tab == tabDiff:
 		hints = [][2]string{
 			{hint(pane.Down, pane.Up), "scroll"}, {hint(pane.HalfDown, pane.HalfUp), "page"},
@@ -314,6 +489,18 @@ func (m Model) renderStatusBar() string {
 			{hint(pane.Down, pane.Up), "scroll"}, {hint(pane.HalfDown, pane.HalfUp), "page"},
 			{hint(pane.Bottom), "live"}, {hint(pane.NextTab), tabNames[m.nextTab()]}, {hint(pane.Back), "back"},
 		}
+	case m.narrow():
+		attach := "attach"
+		if _, ok := m.list.SelectedSubagent(); ok {
+			attach = "open subagent"
+		}
+		if _, ok := m.selected(); ok {
+			hints = append(hints, [2]string{hint(list.Open), "view"}, [2]string{hint(list.Attach), attach})
+		}
+		hints = append(hints,
+			[2]string{hint(list.New), "new"}, [2]string{hint(list.Issues), "issues"}, [2]string{hint(list.Quit), "quit"},
+			[2]string{hint(list.Shell), "shell"}, [2]string{hint(list.Config), "config"},
+		)
 	default:
 		open, attach := openNames[m.tab], "attach"
 		if _, ok := m.list.SelectedSubagent(); ok {
@@ -373,6 +560,9 @@ func centerOffset(fg string, width, height int) (left, top int) {
 // overlayCenter draws fg centred over bg, keeping the background visible on
 // either side of it. Adapted from grapes.
 func overlayCenter(bg, fg string, width, height int) string {
+	if width <= 0 || height <= 0 {
+		return ""
+	}
 	bgLines := strings.Split(bg, "\n")
 	fgLines := strings.Split(fg, "\n")
 	for len(bgLines) < height {
@@ -390,8 +580,9 @@ func overlayCenter(bg, fg string, width, height int) string {
 		if w := ansi.StringWidth(prefix); w < left {
 			prefix += strings.Repeat(" ", left-w)
 		}
+		fgFit := ansi.Truncate(fgLine, max(0, width-left), "")
 		suffix := ansi.TruncateLeft(line, left+fgWidth, "")
-		bgLines[y] = prefix + "\x1b[0m" + fgLine + "\x1b[0m" + suffix
+		bgLines[y] = prefix + "\x1b[0m" + fgFit + "\x1b[0m" + suffix
 	}
 	return strings.Join(bgLines[:height], "\n")
 }

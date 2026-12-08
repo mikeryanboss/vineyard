@@ -352,3 +352,32 @@ func TestSettings_RecapCategory(t *testing.T) {
 		t.Errorf("saved recap = %+v, want %+v", saved.Config.Recap, want)
 	}
 }
+
+func TestSettings_NarrowSinglePane(t *testing.T) {
+	m := settings.New(twoProfiles(), "/repo/.vineyard/config.toml", nil, common.NewTheme(true)).SetSize(40, 20)
+	catView := testutil.StripANSI(m.View())
+	if !strings.Contains(catView, "General") || !strings.Contains(catView, "Profiles") {
+		t.Fatalf("narrow settings should list categories:\n%s", catView)
+	}
+	if strings.Contains(catView, "Branch prefix") {
+		t.Fatalf("narrow settings should show only categories until one is opened:\n%s", catView)
+	}
+
+	// Enter opens the selected category's fields full-width with visible values.
+	m, _ = press(m, "enter")
+	fieldView := testutil.StripANSI(m.View())
+	if !strings.Contains(fieldView, "← General") || !strings.Contains(fieldView, "claude") {
+		t.Fatalf("narrow fields view should show back header and field values:\n%s", fieldView)
+	}
+	for i, line := range strings.Split(fieldView, "\n") {
+		if w := len([]rune(line)); w > 40 {
+			t.Errorf("line %d width = %d, want <= 40: %q", i+1, w, line)
+		}
+	}
+
+	// Clicking the back header returns to the category list.
+	m, _ = m.Update(tea.MouseClickMsg{X: 2, Y: 0, Button: tea.MouseLeft})
+	if !strings.Contains(testutil.StripANSI(m.View()), "Profiles") {
+		t.Errorf("clicking narrow back header should return to categories:\n%s", testutil.StripANSI(m.View()))
+	}
+}

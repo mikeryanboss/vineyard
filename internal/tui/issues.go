@@ -157,7 +157,7 @@ func (m Model) showSessions(issueID int) (tea.Model, tea.Cmd) {
 			found = append(found, s)
 		}
 	}
-	width := min(70, m.width-4)
+	width := m.dialogWidth()
 	switch len(found) {
 	case 0:
 		// The dialog opens once the templates are read.
@@ -176,7 +176,7 @@ func (m Model) showSessions(issueID int) (tea.Model, tea.Cmd) {
 			Msg:   jumpToSessionMsg{id: s.ID},
 		}
 	}
-	m.dialog = dialog.NewPick(m.theme, fmt.Sprintf("Sessions working on #%d", issueID), choices, width, m.height-statusBarHeight)
+	m.dialog = dialog.NewPick(m.theme, fmt.Sprintf("Sessions working on #%d", issueID), choices, width, max(1, m.height-m.statusBarLines()))
 	return m, nil
 }
 
@@ -239,7 +239,7 @@ func (m Model) showIssues(s session.Session, ok bool) (tea.Model, tea.Cmd) {
 		}
 		choices[i] = dialog.Choice{Label: label, Msg: openIssueMsg{id: id}}
 	}
-	m.dialog = dialog.NewPick(m.theme, "Issues of "+s.Title, choices, min(70, m.width-4), m.height-statusBarHeight)
+	m.dialog = dialog.NewPick(m.theme, "Issues of "+s.Title, choices, m.dialogWidth(), max(1, m.height-m.statusBarLines()))
 	return m, nil
 }
 
