@@ -1,0 +1,6 @@
+title = 'Fix devcontainer up GOPATH volume permissions on non-1000 UID hosts'
+status = 'done'
+priority = 'high'
+labels = ['bug', 'devcontainer']
+created = 2026-12-08T13:41:00Z
+updated = 2026-12-08T13:56:00Z

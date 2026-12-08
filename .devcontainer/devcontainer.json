@@ -10,7 +10,7 @@
 		"--security-opt=no-new-privileges:true"
 	],
 	"mounts": [
-		"source=vineyard-go-mod-cache,target=/go/pkg/mod,type=volume",
+		"source=vineyard-go-mod-cache,target=/home/vscode/go/pkg/mod,type=volume",
 		"source=vineyard-go-build-cache,target=/home/vscode/.cache/go-build,type=volume",
 		"source=vineyard-claude-config,target=/home/vscode/.claude,type=volume",
 		"source=vineyard-gemini-config,target=/home/vscode/.gemini,type=volume",

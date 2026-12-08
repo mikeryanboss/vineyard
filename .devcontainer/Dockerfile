@@ -48,16 +48,14 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
     && rm -rf /var/lib/apt/lists/*
 
 # Project Go CLIs: grapes (issue tracker), vineyard (orchestrator), freeze (PR TUI screenshots).
-# Use an isolated GOPATH/GOCACHE so /go stays cleanly writable by the non-root vscode user.
+# Use an isolated GOPATH/GOCACHE so the build leaves no root-owned Go caches behind.
 RUN GOPATH=/tmp/go-install GOCACHE=/tmp/go-cache GOBIN=/usr/local/bin \
         go install github.com/Mibokess/grapes@latest \
     && GOPATH=/tmp/go-install GOCACHE=/tmp/go-cache GOBIN=/usr/local/bin \
         go install github.com/mikeryanboss/vineyard@latest \
     && GOPATH=/tmp/go-install GOCACHE=/tmp/go-cache GOBIN=/usr/local/bin \
         go install github.com/charmbracelet/freeze@latest \
-    && rm -rf /tmp/go-install /tmp/go-cache \
-    && mkdir -p /go/pkg/mod \
-    && chown -R vscode:vscode /go
+    && rm -rf /tmp/go-install /tmp/go-cache
 
 # Route GitHub SSH remotes over HTTPS via `gh` inside the container without touching .git/config.
 RUN git config --system --add url."https://github.com/".insteadOf "git@github.com:" \
@@ -69,12 +67,15 @@ RUN git config --system --add url."https://github.com/".insteadOf "git@github.co
 
 USER vscode
 ENV HOME=/home/vscode
-ENV PATH="/home/vscode/.local/bin:/home/vscode/.gemini/antigravity-cli/bin:/home/vscode/.hunk/bin:/usr/local/go/bin:/go/bin:/usr/local/bin:/usr/bin:/bin"
+ENV GOPATH=/home/vscode/go
+ENV PATH="/home/vscode/.local/bin:/home/vscode/.gemini/antigravity-cli/bin:/home/vscode/.hunk/bin:/home/vscode/go/bin:/usr/local/go/bin:/go/bin:/usr/local/bin:/usr/bin:/bin"
 
-# Pre-create mount target directories as vscode so named volumes initialize with UID 1000 ownership,
+# Pre-create mount target directories under $HOME as vscode so named volumes initialize
+# with vscode ownership (including when updateRemoteUserUID remaps vscode to a non-1000 UID),
 # and install Hunk (default diff_command), Claude Code, and Antigravity CLI (agy).
 RUN mkdir -p \
         /home/vscode/.local/bin \
+        /home/vscode/go/pkg/mod \
         /home/vscode/.cache/go-build \
         /home/vscode/.claude \
         /home/vscode/.config/gh \
