@@ -1,0 +1,6 @@
+title = 'Fix devcontainer build for Go 1.26'
+status = 'done'
+priority = 'high'
+labels = ['bug', 'devcontainer']
+created = 2026-12-08T12:45:00Z
+updated = 2026-12-08T13:09:00Z

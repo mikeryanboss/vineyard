@@ -12,7 +12,7 @@ Some tests need `git`.
 
 ## Dev Container
 
-`.devcontainer/` builds a hardened Debian Trixie image with Go 1.25, Git 2.49+
+`.devcontainer/` builds a hardened Debian Trixie image with Go 1.26, Git 2.49+
 (`--relative-paths` worktrees stay portable between container and host), `tmux`,
 `gh`, `jq`, `rg`, `fd`, `grapes`, `vineyard`, `hunk`, `freeze`, Claude Code
 (`claude`), and Antigravity CLI (`agy`).
